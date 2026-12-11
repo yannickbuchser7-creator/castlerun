@@ -20,11 +20,23 @@ canvas{display:block;border-radius:6px;touch-action:none}
 @keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (prefers-reduced-motion:reduce){.phone{animation:none;transform:rotate(-90deg)}}
 @media (orientation:portrait) and (max-width:700px){body:not(.rot-dismissed) #rot{display:flex}}
+#dlg{display:none;position:fixed;inset:0;background:rgba(20,12,8,.72);z-index:6;align-items:center;justify-content:center;padding:12px}
+#dlg.on{display:flex}
+#dlg form{background:#d9c294;border:3px solid #2a1a12;border-radius:18px;box-shadow:0 8px 0 rgba(0,0,0,.5);padding:18px 22px;width:min(380px,92vw);display:flex;flex-direction:column;gap:10px}
+#dlg h2{margin:0;font:30px Bangers,Impact,sans-serif;color:#5a3a22;letter-spacing:1px;text-align:center}
+#dlg label{font:600 14px system-ui,sans-serif;color:#5a3a22;display:flex;flex-direction:column;gap:4px}
+#dlg input{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:10px;border:2px solid #2a1a12;background:#f6ecd2;color:#2a1a12;-webkit-user-select:text;user-select:text;min-height:44px;box-sizing:border-box}
+#dlg .err{font:600 14px system-ui,sans-serif;color:#8f2114;min-height:18px;text-align:center}
+#dlg .row{display:flex;gap:10px}
+#dlg button{flex:1;font:22px Bangers,Impact,sans-serif;padding:10px;border-radius:12px;border:3px solid #2a1a12;color:#fff;box-shadow:0 4px 0 #000;min-height:44px;cursor:pointer}
+#dlg button[type=submit]{background:#3f8a30}#dlg button[type=button]{background:#8a6a4a}
+#dlg .alt{background:none!important;box-shadow:none!important;border:none!important;color:#2f7de1!important;font:600 14px system-ui,sans-serif!important;min-height:30px!important}
 </style>
 </head>
 <body>
 <div id="loading">CastleRun lädt …</div>
 <div id="rot"><div class="phone"></div><p>Dreh dein Handy quer</p><span>CastleRun wird im Querformat gespielt, damit beide Burgen aufs Bild passen.</span><button id="rot-ok">Trotzdem spielen</button></div>
+<div id="dlg"><form autocomplete="on"><h2></h2><div class="fields"></div><div class="err"></div><div class="row"><button type="button">Abbrechen</button><button type="submit">OK</button></div></form></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script>
 {

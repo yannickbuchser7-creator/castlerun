@@ -1148,8 +1148,8 @@ function startMatchP2P(role, conn) {
 function p2pLobby(c) {
   txt(c, 'Du: ' + p2pName(), 90, 114, 22, '#2f7de1', 'left', '#d9c294');
   button(c, 330, 96, 160, 36, 'Name ändern', '#8a6a4a', () => {
-    let n = null; try { n = window.prompt('Dein Spielername', save.name); } catch (e) {}
-    if (n !== null && n.trim()) { save.name = cleanName(n); store(); }
+    askForm({title:'Spielername', fields:[{k:'n', label:'Dein Name (max. 16 Zeichen)', value:save.name, max:16, ac:'nickname'}], ok:'Speichern',
+      submit: v => { if (!v.n.trim()) return 'Bitte einen Namen eingeben.'; save.name = cleanName(v.n); store(); return null; }});
   }, {size:18});
   if (NET.joining) { txt(c, 'Verbinde mit der Einladung …', W / 2, 250, 30, '#5a3a22', 'center', '#d9c294'); }
   else if (NET.hosting) {
@@ -1262,6 +1262,7 @@ cv.addEventListener('pointerdown', e => {
 window.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = toLogical(e); drag.fn(x, y); });
 window.addEventListener('pointerup', () => { press.on = false; if (drag) { const pv = drag.preview; drag = null; store(); if (pv) sfx(pv); } });
 window.addEventListener('keydown', e => {
+  if (DLG.classList.contains('on')) return;
   if (scene === 'battle' && B && !res) {
     const n = parseInt(e.key, 10); if (n >= 1 && n <= 8) B.buy(ORDER[n - 1]);
     if (e.key === ' ') B.useAbil();
@@ -1271,6 +1272,30 @@ window.addEventListener('keydown', e => {
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
 window.addEventListener('resize', resize);
 document.getElementById('rot-ok').addEventListener('click', () => document.body.classList.add('rot-dismissed'));
+
+
+// Eingabe-Fenster (ersetzt window.prompt, das in vielen App-Browsern blockiert ist)
+const DLG = document.getElementById('dlg');
+function askForm(o) { // o: {title, fields:[{k,label,type,value,ac}], ok, cancel, alt:{label,fn}, submit(vals)->Promise<string|null> (Fehlertext)}
+  const f = DLG.querySelector('form'), box = f.querySelector('.fields'), err = f.querySelector('.err');
+  f.querySelector('h2').textContent = o.title; box.innerHTML = ''; err.textContent = '';
+  const ins = {};
+  o.fields.forEach(fd => { const l = document.createElement('label'); l.textContent = fd.label; const i = document.createElement('input');
+    i.type = fd.type || 'text'; i.value = fd.value || ''; i.maxLength = fd.max || 40; if (fd.ac) i.autocomplete = fd.ac; i.autocapitalize = 'off'; i.spellcheck = false;
+    l.appendChild(i); box.appendChild(l); ins[fd.k] = i; });
+  const old = f.querySelector('.alt'); if (old) old.remove();
+  if (o.alt) { const a = document.createElement('button'); a.type = 'button'; a.className = 'alt'; a.textContent = o.alt.label; a.onclick = () => { close(); o.alt.fn(); }; f.appendChild(a); }
+  const [bc, bo] = f.querySelectorAll('.row button'); bo.textContent = o.ok || 'OK'; bc.textContent = o.cancel || 'Abbrechen';
+  bc.style.display = o.noCancel ? 'none' : '';
+  function close() { DLG.classList.remove('on'); f.onsubmit = null; }
+  bc.onclick = () => { close(); if (o.onCancel) o.onCancel(); };
+  let busy = false;
+  f.onsubmit = e => { e.preventDefault(); if (busy) return; const v = {}; for (const k in ins) v[k] = ins[k].value; busy = true; bo.disabled = true; err.textContent = '';
+    Promise.resolve(o.submit(v)).then(m => { busy = false; bo.disabled = false; if (m) err.textContent = m; else close(); },
+      e2 => { busy = false; bo.disabled = false; err.textContent = 'Fehler: ' + ((e2 && e2.message) || e2); }); };
+  DLG.classList.add('on'); setTimeout(() => { const first = o.fields[0] && ins[o.fields[0].k]; if (first) first.focus(); }, 50);
+}
+DLG.addEventListener('pointerdown', e => e.stopPropagation());
 
 let last = performance.now();
 function frame(now) {
