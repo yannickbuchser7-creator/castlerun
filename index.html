@@ -1316,8 +1316,9 @@ async function cloudLoad() {
   let best = remote || local || save;
   if (local && remote && progressScore(local) > progressScore(remote)) best = local;
   if (!remote && !local && progressScore(save) < progressScore(best)) best = save;
-  const snd = save.snd;
-  save = fixSave(best); save.snd = snd; NET.key = key; NET.cloud = 'ok';
+  const snd = save.snd, mergeUid = k => { const m = {}; for (const o of [remote, local, best]) for (const f of ((o && o[k]) || [])) if (f && f.uid) m[f.uid] = f; return Object.values(m); };
+  const fr = mergeUid('fr'), frq = mergeUid('frq').filter(q => !fr.some(f => f.uid === q.uid));
+  save = fixSave(best); save.snd = snd; save.fr = fr; save.frq = frq; NET.key = key; NET.cloud = 'ok';
   try { localStorage.setItem(key, JSON.stringify(save)); } catch (e) {}
   if (!remote || progressScore(save) > progressScore(remote)) cloudSave();
 }
@@ -1527,7 +1528,7 @@ function p2pHostRevive() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.p2p) setTimeout(p2pHostRevive, 300); });
 function p2pJoin(code) {
-  p2pReset(); NET.msg = 'Verbinde mit der Einladung …'; NET.joining = true;
+  p2pReset(); NET.msg = ''; NET.joining = true;
   const peer = new Peer({debug:0}); NET.peer = peer;
   const t0 = Date.now(); let tries = 0;
   const attempt = () => {
@@ -1576,6 +1577,11 @@ function p2pLobby(c) {
       submit: v => { if (!v.n.trim()) return 'Bitte einen Namen eingeben.'; save.name = cleanName(v.n); store(); return null; }});
   }, {size:18});
   if (NET.joining) { txt(c, 'Verbinde mit der Einladung …', W / 2, 250, 30, '#5a3a22', 'center', '#d9c294'); }
+  else if (NET.hosting && NET.dTarget) {
+    txt(c, 'Herausforderung an ' + shortName(NET.dTarget.user) + ' gesendet', W / 2, 200, 30, '#5a3a22', 'center', '#d9c294');
+    small(c, 'Warte auf Antwort … Das Duell startet automatisch, sobald ' + shortName(NET.dTarget.user) + ' annimmt (max. 2 Minuten).', W / 2, 250, '#5a3a22');
+    button(c, W / 2 - 100, 290, 200, 46, 'Abbrechen', '#8a6a4a', () => { p2pReset(); NET.dTarget = null; }, {size:20});
+  }
   else if (NET.hosting) {
     txt(c, NET.invite ? 'Schick diesen Link an deinen Freund:' : 'Einladung wird erstellt …', W / 2, 180, 26, '#5a3a22', 'center', '#d9c294');
     if (NET.invite) {
@@ -1588,13 +1594,17 @@ function p2pLobby(c) {
       small(c, 'Warte auf deinen Freund … Nach dem Senden sofort zu CastleRun zurückwechseln und das Spiel offen lassen.', W / 2, 336, '#5a3a22', 'center', 14);
       small(c, NET.peer && NET.peer.open ? 'Bereit: dein Freund kann jetzt beitreten.' : 'Verbinde mit dem Server …', W / 2, 360, NET.peer && NET.peer.open ? '#3f8a30' : '#8f2114', 'center', 14);
     }
+  } else if (FB && NET.uid && NET.cloud === 'ok') {
+    friendsPanel(c);
+    button(c, 84, 404, 250, 34, 'Per Link einladen', '#c0392b', () => { NET.dTarget = null; p2pHost(); }, {size:18});
   } else {
-    button(c, W / 2 - 150, 170, 300, 60, 'Freund einladen', '#c0392b', p2pHost, {size:28});
+    if (FB && !NET.uid) button(c, 610, 142, 270, 40, 'Anmelden für Freunde', '#3f8a30', accLogin, {size:20});
+    button(c, W / 2 - 150, 170, 300, 60, 'Freund einladen', '#c0392b', () => { NET.dTarget = null; p2pHost(); }, {size:28});
     ['1. Tippe auf «Freund einladen».', '2. Schick den Link per WhatsApp, SMS oder Mail.', '3. Sobald dein Freund den Link öffnet, startet das Duell.']
       .forEach((s, i) => small(c, s, W / 2, 262 + i * 28, '#5a3a22'));
   }
-  if (NET.msg) small(c, NET.msg, W / 2, 400, '#8f2114');
-  else small(c, 'Beide spielen mit ihren eigenen Burg- und Kämpfer-Stufen. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
+  if (NET.msg) small(c, NET.msg, FB && NET.uid && !NET.hosting && !NET.joining ? 610 : W / 2, 432, '#8f2114', 'center', FB && NET.uid ? 13 : 15);
+  else if (!(FB && NET.uid)) small(c, 'Beide spielen mit ihren eigenen Burg- und Kämpfer-Stufen. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
 }
 
 function sceneOnline(c) {
@@ -1633,7 +1643,7 @@ function sceneOnline(c) {
       else if (NET.chal === p.peer) small(c, 'wartet auf Antwort …', 780, y + 26, '#8a6a4a');
       else button(c, 700, y + 6, 166, 38, 'Herausfordern', '#c0392b', () => challenge(p), {size:20});
     });
-    if (NET.msg) small(c, NET.msg, W / 2, 432, '#8f2114');
+    if (NET.msg) small(c, NET.msg, FB && NET.uid && !NET.hosting && !NET.joining ? 610 : W / 2, 432, '#8f2114', 'center', FB && NET.uid ? 13 : 15);
     else small(c, 'Beide spielen mit ihren eigenen Burg- und Kämpfer-Stufen. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
   }
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => { NET.chal = null; NET.msg = ''; if (NET.p2p) p2pReset(); lobbyPresence(); go('title'); }, {size:24});
@@ -1768,7 +1778,7 @@ async function fbPut() {
 function accStart(user, j, fresh) {
   ACC.user = user; accKeep(j); NET.fb = true; NET.cloud = '';
   if (fresh && (!save.name || /^Ritter \d+$/.test(save.name))) save.name = user;
-  return cloudLoad().then(() => { if (!save.name) { save.name = user; store(); } toast = {s:'Angemeldet als ' + user, t:2.5}; });
+  return cloudLoad().then(() => { frBoot(); if (!save.name) { save.name = user; store(); } toast = {s:'Angemeldet als ' + user, t:2.5}; });
 }
 function accCheck(v, neu) {
   const u = String(v.u || '').trim();
@@ -1797,6 +1807,7 @@ function accLogin() {
 }
 function accSkip() { try { localStorage.setItem(ACC.k + '_skip', '1'); } catch (e) {} }
 function accLogout(silent) {
+  frStop();
   NET.uid = null; NET.key = null; NET.cloud = ''; NET.fb = false; ACC.tok = ''; ACC.rt = ''; ACC.exp = 0;
   try { localStorage.removeItem(ACC.k); } catch (e) {}
   const snd = save.snd; save = loadSave(KEY) || defSave(); save.snd = snd;
@@ -1814,7 +1825,7 @@ function accInit(invite) {
   let st = null; try { st = JSON.parse(localStorage.getItem(ACC.k)); } catch (e) {}
   if (st && st.rt) {
     ACC.rt = st.rt; ACC.user = st.user || ''; NET.uid = st.uid; NET.fb = true; NET.cloud = '';
-    fbTok().then(() => cloudLoad()).catch(e => { if (/falsch|gesperrt|Fehler: (TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND)/.test(e.message)) { accLogout(true); accLogin(); } else NET.cloud = 'fehler'; });
+    fbTok().then(() => cloudLoad()).then(frBoot).catch(e => { if (/falsch|gesperrt|Fehler: (TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND)/.test(e.message)) { accLogout(true); accLogin(); } else NET.cloud = 'fehler'; });
     return;
   }
   let skip = null; try { skip = localStorage.getItem(ACC.k + '_skip'); } catch (e) {}
@@ -1846,6 +1857,131 @@ if (MOBILE && FS_OK) document.getElementById('rot-ok').style.display = '';
   el.querySelector('button').onclick = () => { el.classList.remove('on'); try { localStorage.setItem('castlerun_ioshint', '9'); } catch (e) {} };
   setTimeout(() => el.classList.remove('on'), 15000);
 })();
+
+// ---- Freunde (nur mit Konto): names/{name} = öffentliches Verzeichnis, inbox/{uid}/msgs = Anfragen und Duell-Einladungen ----
+const FSB = () => 'https://firestore.googleapis.com/v1/projects/' + FB.pid + '/databases/(default)/documents/';
+function toF(o) { const f = {}; for (const k in o) f[k] = typeof o[k] === 'number' ? {integerValue:String(Math.round(o[k]))} : {stringValue:String(o[k])}; return {fields:f}; }
+function fromF(d) { const o = {}, f = (d && d.fields) || {}; for (const k in f) o[k] = 'integerValue' in f[k] ? +f[k].integerValue : f[k].stringValue; o._name = d && d.name; return o; }
+async function fsReq(method, url, body) {
+  const r = await fetch(url, {method, headers:{Authorization:'Bearer ' + await fbTok(), 'Content-Type':'application/json'}, body:body ? JSON.stringify(body) : undefined});
+  if (r.status === 404) return null;
+  if (!r.ok) { const e = new Error('fs ' + r.status); e.status = r.status; throw e; }
+  return r.status === 204 ? {} : r.json().catch(() => ({}));
+}
+const FR = {on:false, poll:null, seen:{}, busy:false, page:0, shown:{}};
+const lc = u => String(u || '').toLowerCase();
+function frSend(toUid, msg) { return fsReq('POST', FSB() + 'inbox/' + toUid + '/msgs', toF(Object.assign({from:NET.uid, user:ACC.user, at:Date.now()}, msg))); }
+async function frBoot() {
+  if (!FB || !NET.uid || !ACC.user) return;
+  if (!save.fr) save.fr = []; if (!save.frq) save.frq = [];
+  try { const d = await fsReq('GET', FSB() + 'names/' + lc(ACC.user));
+    if (!d) await fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?currentDocument.exists=false', toF({uid:NET.uid, user:ACC.user, seen:Date.now()}));
+  } catch (e) {}
+  FR.on = true; FR.lastSeen = 0; FR.lastSt = 0;
+  if (!FR.poll) FR.poll = setInterval(frTick, 5000);
+  frTick();
+}
+function frStop() { FR.on = false; if (FR.poll) clearInterval(FR.poll); FR.poll = null; FR.seen = {}; }
+async function frTick() {
+  if (!FR.on || !NET.uid || document.hidden || FR.busy) return;
+  FR.busy = true;
+  try {
+    const now = Date.now();
+    if (now - FR.lastSeen > 45000) { FR.lastSeen = now; fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?updateMask.fieldPaths=seen', toF({seen:now})).catch(() => {}); }
+    if (now - FR.lastSt > 30000 && (save.fr || []).length && (scene === 'online' || scene === 'title')) {
+      FR.lastSt = now;
+      await Promise.all(save.fr.slice(0, 30).map(f => fsReq('GET', FSB() + 'names/' + lc(f.user)).then(d => { if (d) FR.seen[f.uid] = fromF(d).seen || 0; }).catch(() => {})));
+    }
+    const list = await fsReq('GET', FSB() + 'inbox/' + NET.uid + '/msgs?pageSize=50');
+    const docs = ((list && list.documents) || []).map(fromF).sort((a, b) => a.at - b.at);
+    for (const m of docs) { await frHandle(m); fsReq('DELETE', 'https://firestore.googleapis.com/v1/' + m._name).catch(() => {}); }
+  } catch (e) {}
+  FR.busy = false;
+}
+function frHas(uid) { return (save.fr || []).some(f => f.uid === uid); }
+async function frHandle(m) {
+  if (!m.from || m.from === NET.uid) return;
+  const who = {uid:m.from, user:cleanName(m.user)};
+  if (m.t === 'anfrage') {
+    if (frHas(m.from)) { frSend(m.from, {t:'ok'}).catch(() => {}); return; }
+    if (!save.frq.some(q => q.uid === m.from)) { save.frq.push(who); store(); toast = {s:who.user + ' möchte dein Freund sein (Online-Duell)', t:4}; sfx('coin'); }
+  } else if (m.t === 'ok') {
+    if (!frHas(m.from)) { save.fr.push(who); store(); toast = {s:who.user + ' ist jetzt dein Freund!', t:3}; if (/^Anfrage an/.test(NET.msg)) NET.msg = ''; }
+    save.frq = save.frq.filter(q => q.uid !== m.from);
+  } else if (m.t === 'weg') {
+    save.fr = save.fr.filter(f => f.uid !== m.from); store();
+  } else if (m.t === 'nein') {
+    if (NET.dTarget && NET.dTarget.uid === m.from && NET.hosting) { p2pReset(); NET.dTarget = null; NET.msg = who.user + ' hat die Herausforderung abgelehnt.'; }
+  } else if (m.t === 'duell') {
+    if (Date.now() - m.at > 120000 || !/^[a-z0-9]{4,12}$/.test(m.code || '')) return;
+    if (NET.match || NET.joining || (scene === 'battle' && B && !res)) { frSend(m.from, {t:'nein'}).catch(() => {}); return; }
+    if (DLG.classList.contains('on')) return;
+    sfx('boss');
+    askForm({title:'Herausforderung!', fields:[], ok:'Annehmen', cancel:'Ablehnen', note:who.user + ' fordert dich zum Duell heraus.',
+      onCancel:() => { frSend(m.from, {t:'nein'}).catch(() => {}); },
+      submit:() => { if (scene === 'battle') { B = null; res = null; } go('online'); NET.msg = ''; p2pJoin(m.code); return null; }});
+  }
+}
+function frAdd() {
+  askForm({title:'Freund hinzufügen', ok:'Anfrage senden', fields:[{k:'u', label:'Spielername deines Freundes (Kontoname)', max:16, ac:'off'}],
+    submit: async v => {
+      const u = String(v.u || '').trim();
+      if (!/^[A-Za-z0-9_]{3,16}$/.test(u)) return 'Ungültiger Name.';
+      if (lc(u) === lc(ACC.user)) return 'Das bist du selbst.';
+      const d = await fsReq('GET', FSB() + 'names/' + lc(u)).catch(() => 'err');
+      if (d === 'err') return 'Keine Verbindung. Versuch es nochmal.';
+      if (!d) return 'Diesen Spieler gibt es nicht. Er muss zuerst ein Konto erstellen.';
+      const o = fromF(d); if (frHas(o.uid)) return o.user + ' ist schon dein Freund.';
+      const q = save.frq.find(x => x.uid === o.uid);
+      if (q) { frAccept(q); return null; }
+      await frSend(o.uid, {t:'anfrage'});
+      NET.msg = 'Anfrage an ' + o.user + ' gesendet. Sobald er annimmt, erscheint er in deiner Liste.'; return null;
+    }});
+}
+function frAccept(q) { save.frq = save.frq.filter(x => x.uid !== q.uid); if (!frHas(q.uid)) save.fr.push({uid:q.uid, user:q.user}); store(); frSend(q.uid, {t:'ok'}).catch(() => {}); }
+function frDecline(q) { save.frq = save.frq.filter(x => x.uid !== q.uid); store(); }
+function frRemove(f) {
+  askForm({title:'Freund entfernen?', fields:[], ok:'Entfernen', note:f.user + ' wird aus deiner Freundesliste entfernt.',
+    submit:() => { save.fr = save.fr.filter(x => x.uid !== f.uid); store(); frSend(f.uid, {t:'weg'}).catch(() => {}); return null; }});
+}
+function frChallenge(f) {
+  NET.dTarget = f; p2pHost(); NET.msg = '';
+  const t0 = Date.now(), iv = setInterval(() => {
+    if (!NET.hosting || NET.dTarget !== f) { clearInterval(iv); return; }
+    if (NET.peer && NET.peer.open && NET.code) { clearInterval(iv); frSend(f.uid, {t:'duell', code:NET.code}).catch(() => { NET.msg = 'Einladung konnte nicht gesendet werden.'; }); }
+    else if (Date.now() - t0 > 15000) { clearInterval(iv); NET.msg = 'Keine Verbindung zum Server.'; p2pReset(); }
+  }, 300);
+  setTimeout(() => { if (NET.hosting && NET.dTarget === f && !NET.match) { p2pReset(); NET.dTarget = null; NET.msg = f.user + ' hat nicht reagiert. Versuch es später nochmal.'; } }, 120000);
+}
+function frOnline(f) { return Date.now() - (FR.seen[f.uid] || 0) < 100000; }
+function friendsPanel(c) {
+  txt(c, 'Deine Freunde', 90, 162, 24, '#5a3a22', 'left', '#d9c294');
+  button(c, 610, 142, 270, 40, '+ Freund hinzufügen', '#3f8a30', frAdd, {size:20});
+  const rows = (save.frq || []).map(q => ({q})).concat((save.fr || []).slice().sort((a, b) => (frOnline(b) ? 1 : 0) - (frOnline(a) ? 1 : 0)).map(f => ({f})));
+  if (!rows.length) {
+    small(c, 'Noch keine Freunde. Tippe auf «+ Freund hinzufügen» und gib den Kontonamen deines Freundes ein.', W / 2, 230, '#5a3a22');
+    small(c, 'Danach kannst du ihn hier direkt herausfordern, ohne Link.', W / 2, 256, '#5a3a22');
+  }
+  const per = 4, pages = Math.max(1, Math.ceil(rows.length / per)); FR.page = Math.min(FR.page, pages - 1);
+  rows.slice(FR.page * per, FR.page * per + per).forEach((r, i) => {
+    const y = 192 + i * 50;
+    rr(c, 84, y, 792, 44, 10); P(c, r.q ? '#f2e2a8' : '#e6d3a8', 2.5);
+    if (r.q) {
+      txt(c, shortName(r.q.user), 104, y + 23, 22, '#5a3a22', 'left', '#e6d3a8'); small(c, 'möchte dein Freund sein', 420, y + 23, '#8a6a4a');
+      button(c, 600, y + 5, 130, 34, 'Annehmen', '#3f8a30', () => frAccept(r.q), {size:18});
+      button(c, 740, y + 5, 126, 34, 'Ablehnen', '#8a6a4a', () => frDecline(r.q), {size:18});
+    } else {
+      const f = r.f, on = frOnline(f);
+      circ(c, 104, y + 22, 7); P(c, on ? '#4fd34a' : '#8a8a8a', 2);
+      txt(c, shortName(f.user), 120, y + 23, 22, '#5a3a22', 'left', '#e6d3a8'); small(c, on ? 'online' : 'offline', 420, y + 23, on ? '#3f8a30' : '#8a6a4a');
+      button(c, 640, y + 5, 180, 34, 'Herausfordern', '#c0392b', () => frChallenge(f), {size:18});
+      button(c, 828, y + 5, 40, 34, '✕', '#8a6a4a', () => frRemove(f), {size:16});
+    }
+  });
+  if (pages > 1) { small(c, (FR.page + 1) + ' / ' + pages, 480, 404, '#5a3a22');
+    if (FR.page > 0) button(c, 400, 390, 50, 30, '<', '#8a6a4a', () => FR.page--, {size:18});
+    if (FR.page < pages - 1) button(c, 510, 390, 50, 30, '>', '#8a6a4a', () => FR.page++, {size:18}); }
+}
 
 let last = performance.now();
 function frame(now) {
