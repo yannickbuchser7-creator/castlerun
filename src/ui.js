@@ -1271,7 +1271,7 @@ window.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
 window.addEventListener('resize', resize);
-document.getElementById('rot-ok').addEventListener('click', () => document.body.classList.add('rot-dismissed'));
+document.getElementById('rot-ok').addEventListener('click', () => { goFull(); document.body.classList.add('rot-dismissed'); });
 
 
 // Eingabe-Fenster (ersetzt window.prompt, das in vielen App-Browsern blockiert ist)
@@ -1390,6 +1390,21 @@ function accInit(invite) {
   let skip = null; try { skip = localStorage.getItem(ACC.k + '_skip'); } catch (e) {}
   if (!skip && !invite) setTimeout(accSignup, 600);
 }
+
+// Vollbild + Querformat auf Handys (Android/Chrome; iPhone kann das nur über «Zum Home-Bildschirm»)
+const MOBILE = window.matchMedia && window.matchMedia('(pointer:coarse)').matches;
+const FS_OK = !!(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen) && window.self === window.top && !window.claude;
+function isFull() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function goFull() {
+  if (!MOBILE || !FS_OK || isFull()) return;
+  const el = document.documentElement, rq = el.requestFullscreen ? el.requestFullscreen({navigationUI:'hide'}) : el.webkitRequestFullscreen();
+  Promise.resolve(rq).then(() => { try { return screen.orientation && screen.orientation.lock && screen.orientation.lock('landscape'); } catch (e) {} }).catch(() => {}).then(() => setTimeout(resize, 300));
+}
+cv.addEventListener('pointerdown', goFull, true);
+DLG.addEventListener('pointerdown', goFull, true);
+document.addEventListener('fullscreenchange', () => setTimeout(resize, 200));
+window.addEventListener('orientationchange', () => setTimeout(resize, 300));
+if (MOBILE && FS_OK) document.getElementById('rot-ok').textContent = 'Spielen (Vollbild)';
 
 let last = performance.now();
 function frame(now) {
