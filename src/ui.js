@@ -1111,27 +1111,63 @@ class NetView {
 // ---------- Direkte Duelle per Einladungslink (Webseite ohne claude.ai) ----------
 function cleanName(s) { return String(s || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁦-⁩]/g, '').trim().slice(0, 16) || 'Gegner'; }
 function p2pName() { if (!save.name) { save.name = 'Ritter ' + (100 + Math.floor(Math.random() * 900)); store(); } return save.name; }
-function p2pReset() { if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} } NET.peer = null; NET.hosting = false; NET.invite = ''; NET.joining = false; }
+function p2pReset() { if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} } NET.peer = null; NET.hosting = false; NET.invite = ''; NET.joining = false; NET.code = ''; }
 function p2pBoot() {
   const m = /^#duell-([a-z0-9]{4,12})$/.exec(location.hash || '');
   if (!m) return;
   try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
   scene = 'online'; p2pJoin(m[1]);
 }
-function p2pHost() {
-  p2pReset(); NET.msg = '';
-  const code = Math.random().toString(36).slice(2, 8), peer = new Peer('castlerun-' + code, {debug:0});
-  NET.peer = peer; NET.hosting = true; NET.copied = '';
-  peer.on('open', () => { NET.invite = location.origin + location.pathname + '#duell-' + code; });
+function p2pHost(code) {
+  if (!code) { p2pReset(); NET.msg = ''; code = Math.random().toString(36).slice(2, 8); NET.copied = ''; }
+  else if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} }
+  const peer = new Peer('castlerun-' + code, {debug:0});
+  NET.peer = peer; NET.hosting = true; NET.code = code;
+  peer.on('open', () => { NET.invite = location.origin + location.pathname + '#duell-' + code; NET.hostErr = 0; });
   peer.on('connection', conn => { if (NET.match) { conn.close(); return; } conn.on('open', () => startMatchP2P('h', conn)); });
-  peer.on('error', e => { if (NET.match) return; NET.msg = 'Verbindungsfehler (' + ((e && e.type) || 'unbekannt') + '). Versuch es nochmal.'; NET.hosting = false; });
+  peer.on('disconnected', () => { if (NET.hosting && !NET.match && !document.hidden) setTimeout(p2pHostRevive, 1000); });
+  peer.on('error', e => {
+    if (NET.match || !NET.hosting) return;
+    const t = (e && e.type) || '';
+    if (t === 'unavailable-id' || t === 'network' || t === 'server-error' || t === 'socket-error' || t === 'socket-closed') { NET.hostErr = (NET.hostErr || 0) + 1; if (NET.hostErr < 20) setTimeout(p2pHostRevive, 3000); return; }
+    NET.msg = 'Verbindungsfehler (' + (t || 'unbekannt') + '). Versuch es nochmal.'; NET.hosting = false;
+  });
 }
+// Handy wechselt zu WhatsApp: Verbindung zum Vermittlungs-Server kann abreissen -> beim Zurückkommen wiederherstellen (gleicher Link)
+function p2pHostRevive() {
+  if (!NET.hosting || NET.match || !NET.code || document.hidden) return;
+  const p = NET.peer;
+  if (p && !p.destroyed && p.open) return;
+  if (p && !p.destroyed && p.disconnected) { try { p.reconnect(); return; } catch (e) {} }
+  p2pHost(NET.code);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.p2p) setTimeout(p2pHostRevive, 300); });
 function p2pJoin(code) {
   p2pReset(); NET.msg = 'Verbinde mit der Einladung …'; NET.joining = true;
   const peer = new Peer({debug:0}); NET.peer = peer;
-  peer.on('open', () => { const conn = peer.connect('castlerun-' + code, {reliable:true}); conn.on('open', () => { NET.joining = false; startMatchP2P('g', conn); }); });
-  peer.on('error', e => { if (NET.match) return; NET.joining = false; NET.msg = e && e.type === 'peer-unavailable' ? 'Diese Einladung gilt nicht mehr. Bitte deinen Freund um einen neuen Link.' : 'Verbindung fehlgeschlagen (' + ((e && e.type) || '?') + ').'; });
-  setTimeout(() => { if (NET.joining) { NET.joining = false; NET.msg = 'Keine Verbindung. Bitte deinen Freund um einen neuen Link.'; } }, 20000);
+  const t0 = Date.now(); let tries = 0;
+  const attempt = () => {
+    if (!NET.joining || NET.match || peer.destroyed) return;
+    tries++;
+    const conn = peer.connect('castlerun-' + code, {reliable:true});
+    conn.on('open', () => { if (!NET.joining) return; NET.joining = false; startMatchP2P('g', conn); });
+  };
+  peer.on('open', attempt);
+  peer.on('disconnected', () => { if (NET.joining && !peer.destroyed) { try { peer.reconnect(); } catch (e) {} } });
+  peer.on('error', e => {
+    if (NET.match || !NET.joining) return;
+    const t = (e && e.type) || '';
+    if (Date.now() - t0 > 120000) { NET.joining = false; NET.msg = 'Keine Verbindung. Bitte deinen Freund um einen neuen Link.'; return; }
+    if (t === 'peer-unavailable') { NET.msg = 'Warte auf deinen Freund … Er muss CastleRun offen haben (nicht nur WhatsApp).'; setTimeout(attempt, 3000); return; }
+    if (t === 'network' || t === 'socket-error' || t === 'socket-closed' || t === 'server-error') { NET.msg = 'Verbindung wird wiederhergestellt …'; setTimeout(() => { try { if (peer.disconnected) peer.reconnect(); else attempt(); } catch (er) {} }, 3000); return; }
+    NET.joining = false; NET.msg = 'Verbindung fehlgeschlagen (' + (t || '?') + ').';
+  });
+  // Falls die Verbindung zwar gefunden wird, aber nie aufgeht (z. B. Netz blockiert): nach 25 s neu versuchen
+  const watch = setInterval(() => {
+    if (!NET.joining || NET.match || peer.destroyed) { clearInterval(watch); return; }
+    if (Date.now() - t0 > 120000) { clearInterval(watch); NET.joining = false; NET.msg = 'Keine Verbindung. Bitte deinen Freund um einen neuen Link.'; return; }
+    if (peer.open && (Date.now() - t0) > 25000 * tries) attempt();
+  }, 5000);
 }
 function startMatchP2P(role, conn) {
   if (NET.match) return;
@@ -1165,7 +1201,8 @@ function p2pLobby(c) {
       }, {size:20});
       if (navigator.share) button(c, 380, 262, 200, 46, 'Teilen …', '#2f7de1', () => { navigator.share({title:'CastleRun-Duell', text:'Fordere mich in CastleRun heraus!', url:NET.invite}).catch(() => {}); }, {size:20});
       button(c, 600, 262, 200, 46, 'Abbrechen', '#8a6a4a', () => { p2pReset(); }, {size:20});
-      small(c, 'Warte auf deinen Freund … Das Duell startet automatisch, sobald er den Link öffnet. Lass das Spiel so lange offen.', W / 2, 340, '#5a3a22', 'center', 14);
+      small(c, 'Warte auf deinen Freund … Nach dem Senden sofort zu CastleRun zurückwechseln und das Spiel offen lassen.', W / 2, 336, '#5a3a22', 'center', 14);
+      small(c, NET.peer && NET.peer.open ? 'Bereit: dein Freund kann jetzt beitreten.' : 'Verbinde mit dem Server …', W / 2, 360, NET.peer && NET.peer.open ? '#3f8a30' : '#8f2114', 'center', 14);
     }
   } else {
     button(c, W / 2 - 150, 170, 300, 60, 'Freund einladen', '#c0392b', p2pHost, {size:28});
