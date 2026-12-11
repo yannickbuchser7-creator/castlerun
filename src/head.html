@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CastleRun</title>
+<meta name="claude:search" content="CastleRun ist ein 2D-Burgen-Kampfspiel im Comic-Stil mit mittelalterlichem Thema. Zwei Burgen stehen sich gegenüber; man gibt Münzen aus, um Bauern, Schwertkämpfer, Bogenschützen, Ritter, Katapulte und Drachen loszuschicken, und zerstört die gegnerische Burg. 100 Level mit stärker werdenden Gegnern, Boss-Levels, Burg- und Kämpfer-Upgrades sowie Online-Duelle gegen Freunde und ein endloser KI-Modus. Ein Lane-Battle- oder Tower-Defense-artiges Strategiespiel für das Handy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#2a1a12;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;align-items:center;justify-content:center;font-family:Bangers,Impact,sans-serif}
+canvas{display:block;border-radius:6px;touch-action:none}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#ffe14d;font-size:40px}
+#rot{display:none;position:fixed;inset:0;background:#2a1a12;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;z-index:5}
+#rot p{font-size:34px;margin:0;color:#ffe14d;letter-spacing:1px}
+#rot span{font:16px/1.4 system-ui,sans-serif;color:#f6e3b8;max-width:300px}
+#rot button{font:24px Bangers,Impact,sans-serif;padding:12px 26px;border-radius:14px;border:3px solid #2a1a12;background:#4fae3a;color:#fff;box-shadow:0 5px 0 #000;min-height:44px}
+.phone{width:70px;height:110px;border:5px solid #f6e3b8;border-radius:14px;animation:turn 2s ease-in-out infinite}
+@keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (prefers-reduced-motion:reduce){.phone{animation:none;transform:rotate(-90deg)}}
+@media (orientation:portrait) and (max-width:700px){body:not(.rot-dismissed) #rot{display:flex}}
+</style>
+</head>
+<body>
+<div id="loading">CastleRun lädt …</div>
+<div id="rot"><div class="phone"></div><p>Dreh dein Handy quer</p><span>CastleRun wird im Querformat gespielt, damit beide Burgen aufs Bild passen.</span><button id="rot-ok">Trotzdem spielen</button></div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+{

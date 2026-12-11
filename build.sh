@@ -1,0 +1,7 @@
+#!/bin/sh
+# Baut zwei Fassungen: index.html (claude.ai-Artifact) und site/index.html (GitHub Pages mit Einladungslink-Duellen)
+cd "$(dirname "$0")"
+body() { grep -v "^if (typeof module" src/logic.js; cat src/ui.js; printf '}\n</script>\n</body>\n</html>\n'; }
+{ cat src/head.html; body; } > index.html
+mkdir -p site
+{ sed 's#<script>#<script src="peerjs.min.js"></script>\n<script>#' src/head.html | sed 's#<meta name="viewport"#<meta name="theme-color" content="\#2a1a12">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="viewport"#'; body; } > site/index.html
