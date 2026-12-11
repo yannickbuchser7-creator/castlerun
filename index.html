@@ -1408,7 +1408,7 @@ function netBattleTick(dt) {
     }
     if (!B.over && now - NET.lastOpp > 8000) { B.S[-1].hp = 0; B.note = shortName(NET.oppName) + ' hat das Duell verlassen.'; }
     if ((NET.push -= dt) <= 0 && NET.mr) {
-      NET.push = 0.12;
+      NET.push = NET.mr.relay ? 0.45 : 0.12;
       const st = B.snapshot(); st.ak = NET.ack;
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
@@ -1485,7 +1485,7 @@ class NetView {
     for (const f of this.fx) f.t += dt;
     this.fx = this.fx.filter(f => f.t < f.life);
     for (const sd of [1, -1]) if (this.S[sd].shake > 0) this.S[sd].shake -= dt;
-    for (const u of this.units) { u.anim += dt; if (u.tx !== undefined) u.x += (u.tx - u.x) * Math.min(1, dt * 10); if (u.atk > 0) u.atk -= dt; if (u.hit > 0) u.hit -= dt; }
+    for (const u of this.units) { u.anim += dt; if (u.tx !== undefined) { if (NET.mr && NET.mr.relay && u.walk && UNITS[u.k]) u.tx += UNITS[u.k].speed * u.side * dt; u.x += (u.tx - u.x) * Math.min(1, dt * 10); } if (u.atk > 0) u.atk -= dt; if (u.hit > 0) u.hit -= dt; }
     for (const p of this.proj) p.t = Math.min(p.dur, p.t + dt);
     if (this.over) return;
     for (const k of ORDER) if (this.S[1].cool[k] > 0) this.S[1].cool[k] -= dt;
@@ -1509,7 +1509,7 @@ function p2pHost(code) {
   const peer = new Peer('castlerun-' + code, {debug:0});
   NET.peer = peer; NET.hosting = true; NET.code = code;
   peer.on('open', () => { NET.invite = location.origin + location.pathname + '#duell-' + code; NET.hostErr = 0; });
-  peer.on('connection', conn => { if (NET.match) { conn.close(); return; } conn.on('open', () => startMatchP2P('h', conn)); });
+  peer.on('connection', conn => { if (NET.match) { try { conn.close(); } catch (e) {} return; } conn.on('open', () => startMatchP2P('h', conn)); });
   peer.on('disconnected', () => { if (NET.hosting && !NET.match && !document.hidden) setTimeout(p2pHostRevive, 1000); });
   peer.on('error', e => {
     if (NET.match || !NET.hosting) return;
@@ -1527,8 +1527,9 @@ function p2pHostRevive() {
   p2pHost(NET.code);
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.p2p) setTimeout(p2pHostRevive, 300); });
-function p2pJoin(code) {
+function p2pJoin(code, relayTo) {
   p2pReset(); NET.msg = ''; NET.joining = true;
+  if (relayTo && FB && NET.uid) setTimeout(() => { if (NET.joining && !NET.match) { NET.joining = false; startMatchRelay('g', code, relayTo); } }, 6000);
   const peer = new Peer({debug:0}); NET.peer = peer;
   const t0 = Date.now(); let tries = 0;
   const attempt = () => {
@@ -1894,7 +1895,14 @@ async function frTick() {
     }
     const list = await fsReq('GET', FSB() + 'inbox/' + NET.uid + '/msgs?pageSize=50');
     const docs = ((list && list.documents) || []).map(fromF).sort((a, b) => a.at - b.at);
-    for (const m of docs) { await frHandle(m); fsReq('DELETE', 'https://firestore.googleapis.com/v1/' + m._name).catch(() => {}); }
+    for (const m of docs) {
+      if (m.t === 'r') {
+        if (NET.mr && NET.mr.relay) continue; // gehört dem laufenden Relay
+        if (NET.hosting && NET.dTarget && !NET.match && m.code === NET.code && m.from === NET.dTarget.uid) { startMatchRelay('h', NET.code, m.from); continue; }
+        if (Date.now() - m.at < 30000) continue;
+      } else await frHandle(m);
+      fsReq('DELETE', 'https://firestore.googleapis.com/v1/' + m._name).catch(() => {});
+    }
   } catch (e) {}
   FR.busy = false;
 }
@@ -1919,7 +1927,7 @@ async function frHandle(m) {
     sfx('boss');
     askForm({title:'Herausforderung!', fields:[], ok:'Annehmen', cancel:'Ablehnen', note:who.user + ' fordert dich zum Duell heraus.',
       onCancel:() => { frSend(m.from, {t:'nein'}).catch(() => {}); },
-      submit:() => { if (scene === 'battle') { B = null; res = null; } go('online'); NET.msg = ''; p2pJoin(m.code); return null; }});
+      submit:() => { if (scene === 'battle') { B = null; res = null; } go('online'); NET.msg = ''; p2pJoin(m.code, m.from); return null; }});
   }
 }
 function frAdd() {
@@ -1981,6 +1989,41 @@ function friendsPanel(c) {
   if (pages > 1) { small(c, (FR.page + 1) + ' / ' + pages, 480, 404, '#5a3a22');
     if (FR.page > 0) button(c, 400, 390, 50, 30, '<', '#8a6a4a', () => FR.page--, {size:18});
     if (FR.page < pages - 1) button(c, 510, 390, 50, 30, '>', '#8a6a4a', () => FR.page++, {size:18}); }
+}
+
+// ---- Ersatzverbindung über Firebase, wenn sich zwei Handys nicht direkt verbinden können (Mobilfunk-NAT) ----
+function startMatchRelay(role, code, otherUid) {
+  if (NET.match) return;
+  if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} NET.peer = null; }
+  NET.hosting = false; NET.joining = false;
+  NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner';
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  const R = {theirs:null, mine:{}, relay:true, dirty:true, alive:true, lastAt:0, busy:false};
+  const tick = async () => {
+    if (!R.alive) return;
+    if (R.busy) return; R.busy = true;
+    try {
+      if (R.dirty) { R.dirty = false; await frSend(otherUid, {t:'r', code, d:JSON.stringify(R.mine)}); }
+      const list = await fsReq('GET', FSB() + 'inbox/' + NET.uid + '/msgs?pageSize=60');
+      const docs = ((list && list.documents) || []).map(fromF).filter(m => m.t === 'r');
+      let best = null;
+      for (const m of docs) {
+        if (m.code === code && m.from === otherUid && (!best || m.at > best.at)) best = m;
+        fsReq('DELETE', 'https://firestore.googleapis.com/v1/' + m._name).catch(() => {});
+      }
+      if (best && best.at >= R.lastAt) {
+        R.lastAt = best.at;
+        try { const p = JSON.parse(best.d); if (p && typeof p === 'object') { R.theirs = Object.assign({}, R.theirs || {}, p); if (typeof R.theirs.name === 'string') NET.oppName = cleanName(R.theirs.name); } } catch (e) {}
+      }
+    } catch (e) {}
+    R.busy = false;
+  };
+  R.iv = setInterval(tick, 500);
+  R.presence = p => { Object.assign(R.mine, p); R.dirty = true; return Promise.resolve(); };
+  R.leave = () => { R.alive = false; clearInterval(R.iv); return Promise.resolve(); };
+  NET.mr = R; scene = 'netwait';
+  R.presence({role, lo:loadout(save), name:p2pName(), st:null, cmd:[]});
+  tick();
 }
 
 let last = performance.now();
