@@ -4,4 +4,4 @@ cd "$(dirname "$0")"
 body() { grep -v "^if (typeof module" src/logic.js; cat src/ui.js; printf '}\n</script>\n</body>\n</html>\n'; }
 { cat src/head.html; body; } > index.html
 mkdir -p site
-{ sed 's#<script>#<script src="peerjs.min.js"></script>\n<script>#' src/head.html | sed 's#<meta name="viewport"#<meta name="theme-color" content="\#2a1a12">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="viewport"#'; body; } > site/index.html
+{ sed 's#<script>#<script src="peerjs.min.js"></script>\n<script>window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>\n<script>#' src/head.html | sed 's#<meta name="viewport"#<meta name="theme-color" content="\#2a1a12">\n<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name="mobile-web-app-capable" content="yes">\n<meta name="viewport"#'; body; } > site/index.html

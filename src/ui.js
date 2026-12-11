@@ -788,7 +788,8 @@ function sceneTitle(c, dt) {
   kronenBadge(c, W - 166, 14);
   button(c, 14, 14, 160, 40, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
   txt(c, 'Level ' + save.max + ' / ' + MAXLV, W / 2, 486, 22, '#fff');
-  small(c, NET.p2p ? 'Spieler: ' + p2pName() + ' · Spielstand auf diesem Gerät gespeichert' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
+  if (FB) button(c, 14, 62, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
+  small(c, FB && NET.uid ? 'Angemeldet als ' + shortName(ACC.user) + (p2pName() !== ACC.user ? ' (Spielername ' + shortName(p2pName()) + ')' : '') + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : NET.cloud === 'fehler' ? ' · Konto nicht erreichbar' : ' · Konto wird geladen …') : NET.p2p ? 'Spieler: ' + p2pName() + ' · Ohne Konto: Spielstand nur auf diesem Gerät' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
 }
 
 function sceneMap(c) {
@@ -889,7 +890,7 @@ const NET = {user:null, db:null, room:null, uid:null, me:'', key:null, cloud:'',
   push:0, waitT:0, lastSnap:0, lastOpp:0, lastSt:null, msg:'', ready:false};
 
 async function netInit() {
-  if (!(window.claude && typeof window.claude.use === 'function')) { NET.p2p = typeof window.Peer === 'function'; NET.ready = true; if (NET.p2p) p2pBoot(); return; }
+  if (!(window.claude && typeof window.claude.use === 'function')) { NET.p2p = typeof window.Peer === 'function'; NET.ready = true; const inv = /^#duell-/.test(location.hash || ''); if (NET.p2p) p2pBoot(); accInit(inv); return; }
   const get = n => window.claude.use(n).catch(() => null);
   const [user, db, room] = await Promise.all([get('user'), get('db'), get('room')]);
   NET.user = user; NET.db = db; NET.room = room; NET.ready = true;
@@ -918,13 +919,12 @@ function resolveNames(peers) {
 function peerName(p) { return (p && p.by && NET.names[p.by]) || 'Spieler'; }
 async function cloudLoad() {
   const key = KEY + '_' + NET.uid, local = loadSave(key);
-  const doc = NET.db.doc('data/users/' + NET.uid + '/save');
   let snap;
-  try { snap = await Promise.race([doc.get(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]); }
+  try { snap = await Promise.race([NET.fb ? fbGet() : NET.db.doc('data/users/' + NET.uid + '/save').get(), new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 10000))]); }
   catch (e) { NET.cloud = 'fehler'; return; }
   if (!snap.exists && snap.metadata && snap.metadata.fromCache) { NET.cloud = 'fehler'; return; }
   let remote = null;
-  if (snap.exists) { try { remote = fixSave(JSON.parse(snap.data().s)); } catch (e) {} }
+  if (snap.exists) { try { remote = fixSave(JSON.parse(NET.fb ? snap.s : snap.data().s)); } catch (e) {} }
   let best = remote || local || save;
   if (local && remote && progressScore(local) > progressScore(remote)) best = local;
   if (!remote && !local && progressScore(save) < progressScore(best)) best = save;
@@ -935,12 +935,12 @@ async function cloudLoad() {
 }
 let cloudBusy = false, cloudDirty = false;
 function cloudSave() {
-  if (!NET.db || !NET.uid || NET.cloud !== 'ok') return;
+  if (!(NET.db || NET.fb) || !NET.uid || NET.cloud !== 'ok') return;
   cloudDirty = true; if (cloudBusy) return; cloudBusy = true;
   setTimeout(async () => {
     while (cloudDirty) {
       cloudDirty = false;
-      try { await NET.db.doc('data/users/' + NET.uid + '/save').set({s:JSON.stringify(save), at:Date.now()}); } catch (e) { NET.cloud = 'ok'; }
+      try { if (NET.fb) await fbPut(); else await NET.db.doc('data/users/' + NET.uid + '/save').set({s:JSON.stringify(save), at:Date.now()}); } catch (e) { NET.cloud = 'ok'; }
     }
     cloudBusy = false;
   }, 1200);
@@ -1279,6 +1279,7 @@ const DLG = document.getElementById('dlg');
 function askForm(o) { // o: {title, fields:[{k,label,type,value,ac}], ok, cancel, alt:{label,fn}, submit(vals)->Promise<string|null> (Fehlertext)}
   const f = DLG.querySelector('form'), box = f.querySelector('.fields'), err = f.querySelector('.err');
   f.querySelector('h2').textContent = o.title; box.innerHTML = ''; err.textContent = '';
+  if (o.note) { const n = document.createElement('div'); n.className = 'note'; n.textContent = o.note; box.appendChild(n); }
   const ins = {};
   o.fields.forEach(fd => { const l = document.createElement('label'); l.textContent = fd.label; const i = document.createElement('input');
     i.type = fd.type || 'text'; i.value = fd.value || ''; i.maxLength = fd.max || 40; if (fd.ac) i.autocomplete = fd.ac; i.autocapitalize = 'off'; i.spellcheck = false;
@@ -1292,10 +1293,103 @@ function askForm(o) { // o: {title, fields:[{k,label,type,value,ac}], ok, cancel
   let busy = false;
   f.onsubmit = e => { e.preventDefault(); if (busy) return; const v = {}; for (const k in ins) v[k] = ins[k].value; busy = true; bo.disabled = true; err.textContent = '';
     Promise.resolve(o.submit(v)).then(m => { busy = false; bo.disabled = false; if (m) err.textContent = m; else close(); },
-      e2 => { busy = false; bo.disabled = false; err.textContent = 'Fehler: ' + ((e2 && e2.message) || e2); }); };
+      e2 => { busy = false; bo.disabled = false; err.textContent = (e2 && e2.message) || String(e2); }); };
   DLG.classList.add('on'); setTimeout(() => { const first = o.fields[0] && ins[o.fields[0].k]; if (first) first.focus(); }, 50);
 }
 DLG.addEventListener('pointerdown', e => e.stopPropagation());
+
+// ---- Konten (GitHub-Version): Firebase Auth + Firestore über REST, ohne SDK ----
+const FB = (typeof window.CR_FB === 'object' && window.CR_FB && window.CR_FB.key) ? window.CR_FB : null;
+const ACC = {user:'', rt:'', tok:'', exp:0, k:'castlerun_acc'};
+const accMail = u => u.toLowerCase() + '@spieler.castlerun.app';
+const ACC_ERR = {EMAIL_EXISTS:'Dieser Name ist schon vergeben.', INVALID_LOGIN_CREDENTIALS:'Name oder Passwort falsch.', EMAIL_NOT_FOUND:'Diesen Namen gibt es nicht.',
+  INVALID_PASSWORD:'Passwort falsch.', TOO_MANY_ATTEMPTS_TRY_LATER:'Zu viele Versuche. Bitte später nochmal.', USER_DISABLED:'Dieses Konto ist gesperrt.'};
+function accErr(m) { m = String(m || ''); if (ACC_ERR[m]) return ACC_ERR[m]; if (/WEAK_PASSWORD/.test(m)) return 'Das Passwort braucht mindestens 6 Zeichen.'; if (/INVALID_EMAIL/.test(m)) return 'Ungültiger Name.'; return 'Fehler: ' + m; }
+async function fbPost(url, body, form) {
+  let r; try { r = await fetch(url, {method:'POST', headers:{'Content-Type':form ? 'application/x-www-form-urlencoded' : 'application/json'}, body:form ? body : JSON.stringify(body)}); }
+  catch (e) { throw new Error('Keine Internetverbindung.'); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(accErr(j.error && j.error.message));
+  return j;
+}
+function accKeep(j) {
+  ACC.tok = j.idToken || j.id_token; ACC.rt = j.refreshToken || j.refresh_token; ACC.exp = Date.now() + (parseInt(j.expiresIn || j.expires_in, 10) || 3600) * 1000;
+  NET.uid = j.localId || j.user_id || NET.uid;
+  try { localStorage.setItem(ACC.k, JSON.stringify({rt:ACC.rt, user:ACC.user, uid:NET.uid})); } catch (e) {}
+}
+async function fbTok() {
+  if (ACC.tok && Date.now() < ACC.exp - 60000) return ACC.tok;
+  const j = await fbPost('https://securetoken.googleapis.com/v1/token?key=' + FB.key, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(ACC.rt), true);
+  accKeep(j); return ACC.tok;
+}
+const fbDoc = () => 'https://firestore.googleapis.com/v1/projects/' + FB.pid + '/databases/(default)/documents/users/' + NET.uid;
+async function fbGet() {
+  const r = await fetch(fbDoc(), {headers:{Authorization:'Bearer ' + await fbTok()}});
+  if (r.status === 404) return {exists:false};
+  if (!r.ok) throw new Error('get ' + r.status);
+  const j = await r.json(); const f = j.fields || {};
+  return {exists:!!(f.s && f.s.stringValue), s:f.s && f.s.stringValue};
+}
+async function fbPut() {
+  const body = {fields:{s:{stringValue:JSON.stringify(save)}, user:{stringValue:ACC.user}, name:{stringValue:save.name || ''}, at:{integerValue:String(Date.now())}}};
+  const r = await fetch(fbDoc(), {method:'PATCH', headers:{Authorization:'Bearer ' + await fbTok(), 'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  if (!r.ok) throw new Error('put ' + r.status);
+}
+function accStart(user, j, fresh) {
+  ACC.user = user; accKeep(j); NET.fb = true; NET.cloud = '';
+  if (fresh && (!save.name || /^Ritter \d+$/.test(save.name))) save.name = user;
+  return cloudLoad().then(() => { if (!save.name) { save.name = user; store(); } toast = {s:'Angemeldet als ' + user, t:2.5}; });
+}
+function accCheck(v, neu) {
+  const u = String(v.u || '').trim();
+  if (!/^[A-Za-z0-9_]{3,16}$/.test(u)) return 'Name: 3 bis 16 Zeichen, nur Buchstaben a-z, Zahlen und _.';
+  if (String(v.p || '').length < 6) return 'Das Passwort braucht mindestens 6 Zeichen.';
+  if (neu && v.p !== v.p2) return 'Die Passwörter stimmen nicht überein.';
+  return null;
+}
+function accSignup() {
+  askForm({title:'Konto erstellen', ok:'Erstellen', cancel:'Ohne Konto',
+    fields:[{k:'u', label:'Spielername (3-16 Zeichen, a-z, 0-9, _)', max:16, ac:'username'}, {k:'p', label:'Passwort (mind. 6 Zeichen)', type:'password', ac:'new-password', max:64}, {k:'p2', label:'Passwort wiederholen', type:'password', ac:'new-password', max:64}],
+    note:'Merk dir dein Passwort gut. Es kann nicht zurückgesetzt werden.',
+    alt:{label:'Ich habe schon ein Konto: Anmelden', fn:accLogin}, onCancel:accSkip,
+    submit: async v => { const bad = accCheck(v, true); if (bad) return bad; const u = v.u.trim();
+      const j = await fbPost('https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=' + FB.key, {email:accMail(u), password:v.p, returnSecureToken:true});
+      await accStart(u, j, true); return null; }});
+}
+function accLogin() {
+  askForm({title:'Anmelden', ok:'Anmelden', cancel:'Ohne Konto',
+    fields:[{k:'u', label:'Spielername', max:16, ac:'username', value:ACC.user}, {k:'p', label:'Passwort', type:'password', ac:'current-password', max:64}],
+    alt:{label:'Noch kein Konto? Konto erstellen', fn:accSignup}, onCancel:accSkip,
+    submit: async v => { const bad = accCheck(v, false); if (bad) return bad; const u = v.u.trim();
+      if (NET.uid) accLogout(true);
+      const j = await fbPost('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + FB.key, {email:accMail(u), password:v.p, returnSecureToken:true});
+      await accStart(u, j, false); return null; }});
+}
+function accSkip() { try { localStorage.setItem(ACC.k + '_skip', '1'); } catch (e) {} }
+function accLogout(silent) {
+  NET.uid = null; NET.key = null; NET.cloud = ''; NET.fb = false; ACC.tok = ''; ACC.rt = ''; ACC.exp = 0;
+  try { localStorage.removeItem(ACC.k); } catch (e) {}
+  const snd = save.snd; save = loadSave(KEY) || defSave(); save.snd = snd;
+  if (!silent) toast = {s:'Abgemeldet', t:2};
+}
+function accMenu() {
+  if (!NET.uid) { accLogin(); return; }
+  askForm({title:'Mein Konto', fields:[], ok:'Abmelden', cancel:'Schliessen',
+    note:'Angemeldet als ' + ACC.user + '. Dein Fortschritt wird im Konto gespeichert, du kannst dich auf jedem Gerät anmelden.',
+    alt:{label:'Mit anderem Konto anmelden', fn:accLogin},
+    submit: () => { accLogout(); return null; }});
+}
+function accInit(invite) {
+  if (!FB) return;
+  let st = null; try { st = JSON.parse(localStorage.getItem(ACC.k)); } catch (e) {}
+  if (st && st.rt) {
+    ACC.rt = st.rt; ACC.user = st.user || ''; NET.uid = st.uid; NET.fb = true; NET.cloud = '';
+    fbTok().then(() => cloudLoad()).catch(e => { if (/falsch|gesperrt|Fehler: (TOKEN_EXPIRED|INVALID_REFRESH_TOKEN|USER_NOT_FOUND)/.test(e.message)) { accLogout(true); accLogin(); } else NET.cloud = 'fehler'; });
+    return;
+  }
+  let skip = null; try { skip = localStorage.getItem(ACC.k + '_skip'); } catch (e) {}
+  if (!skip && !invite) setTimeout(accSignup, 600);
+}
 
 let last = performance.now();
 function frame(now) {
