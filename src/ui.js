@@ -1271,7 +1271,10 @@ window.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
 window.addEventListener('resize', resize);
-document.getElementById('rot-ok').addEventListener('click', () => { goFull(); document.body.classList.add('rot-dismissed'); });
+document.getElementById('rot-ok').addEventListener('click', () => goFull());
+const PORTRAIT = window.matchMedia ? window.matchMedia('(orientation:portrait) and (max-width:700px)') : null;
+function portraitCheck() { if (PORTRAIT && PORTRAIT.matches && scene === 'battle' && B && !B.pvp && !res) paused = true; }
+if (PORTRAIT) { if (PORTRAIT.addEventListener) PORTRAIT.addEventListener('change', portraitCheck); else if (PORTRAIT.addListener) PORTRAIT.addListener(portraitCheck); }
 
 
 // Eingabe-Fenster (ersetzt window.prompt, das in vielen App-Browsern blockiert ist)
@@ -1404,7 +1407,18 @@ cv.addEventListener('pointerdown', goFull, true);
 DLG.addEventListener('pointerdown', goFull, true);
 document.addEventListener('fullscreenchange', () => setTimeout(resize, 200));
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-if (MOBILE && FS_OK) document.getElementById('rot-ok').textContent = 'Spielen (Vollbild)';
+if (MOBILE && FS_OK) document.getElementById('rot-ok').style.display = '';
+(function iosHint() {
+  const ios = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && MOBILE);
+  const standalone = navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches);
+  if (!ios || standalone || FS_OK || window.claude) return;
+  let seen = 0; try { seen = +localStorage.getItem('castlerun_ioshint') || 0; } catch (e) {}
+  if (seen >= 3) return;
+  try { localStorage.setItem('castlerun_ioshint', String(seen + 1)); } catch (e) {}
+  const el = document.getElementById('ios'); el.classList.add('on');
+  el.querySelector('button').onclick = () => { el.classList.remove('on'); try { localStorage.setItem('castlerun_ioshint', '9'); } catch (e) {} };
+  setTimeout(() => el.classList.remove('on'), 15000);
+})();
 
 let last = performance.now();
 function frame(now) {

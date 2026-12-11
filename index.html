@@ -25,7 +25,7 @@ canvas{display:block;border-radius:6px;touch-action:none}
 .phone{width:70px;height:110px;border:5px solid #f6e3b8;border-radius:14px;animation:turn 2s ease-in-out infinite}
 @keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
 @media (prefers-reduced-motion:reduce){.phone{animation:none;transform:rotate(-90deg)}}
-@media (orientation:portrait) and (max-width:700px){body:not(.rot-dismissed) #rot{display:flex}}
+@media (orientation:portrait) and (max-width:700px){#rot{display:flex}}
 #dlg{display:none;position:fixed;inset:0;background:rgba(20,12,8,.72);z-index:6;align-items:center;justify-content:center;padding:12px}
 #dlg.on{display:flex}
 #dlg form{background:#d9c294;border:3px solid #2a1a12;border-radius:18px;box-shadow:0 8px 0 rgba(0,0,0,.5);padding:18px 22px;width:min(380px,92vw);display:flex;flex-direction:column;gap:10px}
@@ -38,12 +38,15 @@ canvas{display:block;border-radius:6px;touch-action:none}
 #dlg button{flex:1;font:22px Bangers,Impact,sans-serif;padding:10px;border-radius:12px;border:3px solid #2a1a12;color:#fff;box-shadow:0 4px 0 #000;min-height:44px;cursor:pointer}
 #dlg button[type=submit]{background:#3f8a30}#dlg button[type=button]{background:#8a6a4a}
 #dlg .alt{background:none!important;box-shadow:none!important;border:none!important;color:#2f7de1!important;font:600 14px system-ui,sans-serif!important;min-height:30px!important}
+#ios{display:none;position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:4;background:#d9c294;border:2px solid #2a1a12;border-radius:12px;padding:6px 10px 6px 14px;font:13px/1.3 system-ui,sans-serif;color:#2a1a12;align-items:center;gap:10px;max-width:92vw}
+#ios.on{display:flex}#ios button{font:18px system-ui;background:none;border:none;color:#2a1a12;min-width:32px;min-height:32px}
 </style>
 </head>
 <body>
 <div id="loading">CastleRun lädt …</div>
-<div id="rot"><div class="phone"></div><p>Dreh dein Handy quer</p><span>CastleRun wird im Querformat gespielt, damit beide Burgen aufs Bild passen.</span><button id="rot-ok">Trotzdem spielen</button></div>
+<div id="rot"><div class="phone"></div><p>Dreh dein Handy quer</p><span>CastleRun läuft nur im Querformat. Halte dein Handy quer, dann geht es weiter. Ist die automatische Drehung gesperrt, schalte sie im Kontrollzentrum frei.</span><button id="rot-ok" style="display:none">Querformat starten</button></div>
 <div id="dlg"><form autocomplete="on"><h2></h2><div class="fields"></div><div class="err"></div><div class="row"><button type="button">Abbrechen</button><button type="submit">OK</button></div></form></div>
+<div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
 <script>window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
@@ -1652,7 +1655,10 @@ window.addEventListener('keydown', e => {
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
 window.addEventListener('resize', resize);
-document.getElementById('rot-ok').addEventListener('click', () => { goFull(); document.body.classList.add('rot-dismissed'); });
+document.getElementById('rot-ok').addEventListener('click', () => goFull());
+const PORTRAIT = window.matchMedia ? window.matchMedia('(orientation:portrait) and (max-width:700px)') : null;
+function portraitCheck() { if (PORTRAIT && PORTRAIT.matches && scene === 'battle' && B && !B.pvp && !res) paused = true; }
+if (PORTRAIT) { if (PORTRAIT.addEventListener) PORTRAIT.addEventListener('change', portraitCheck); else if (PORTRAIT.addListener) PORTRAIT.addListener(portraitCheck); }
 
 
 // Eingabe-Fenster (ersetzt window.prompt, das in vielen App-Browsern blockiert ist)
@@ -1785,7 +1791,18 @@ cv.addEventListener('pointerdown', goFull, true);
 DLG.addEventListener('pointerdown', goFull, true);
 document.addEventListener('fullscreenchange', () => setTimeout(resize, 200));
 window.addEventListener('orientationchange', () => setTimeout(resize, 300));
-if (MOBILE && FS_OK) document.getElementById('rot-ok').textContent = 'Spielen (Vollbild)';
+if (MOBILE && FS_OK) document.getElementById('rot-ok').style.display = '';
+(function iosHint() {
+  const ios = /iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1 && MOBILE);
+  const standalone = navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches);
+  if (!ios || standalone || FS_OK || window.claude) return;
+  let seen = 0; try { seen = +localStorage.getItem('castlerun_ioshint') || 0; } catch (e) {}
+  if (seen >= 3) return;
+  try { localStorage.setItem('castlerun_ioshint', String(seen + 1)); } catch (e) {}
+  const el = document.getElementById('ios'); el.classList.add('on');
+  el.querySelector('button').onclick = () => { el.classList.remove('on'); try { localStorage.setItem('castlerun_ioshint', '9'); } catch (e) {} };
+  setTimeout(() => el.classList.remove('on'), 15000);
+})();
 
 let last = performance.now();
 function frame(now) {
