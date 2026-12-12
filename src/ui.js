@@ -991,6 +991,10 @@ function sceneTitle(c, dt) {
   if (!save.seen.v2) { save.seen.v2 = 1; store(); toast2 = {s:'Neu: Mönch und Berserker, Skillbäume, Spezialfähigkeiten, Rangliste mit Truhen und Skins!', t:7}; }
   if (toast2 && (toast2.t -= dt) > 0) { panel(c, W / 2 - 330, 410, 660, 46, '#e6d3a8'); small(c, toast2.s, W / 2, 433, '#2f7de1', 'center', 15); }
   button(c, 14, 14, 160, 40, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
+  btns.unshift({x:W / 2 - 200, y:20, w:400, h:200, fn:adminTap});
+  if (FB && NET.uid && CFG.admin === NET.uid) button(c, 14, 110, 160, 40, 'Admin', '#1f7a6a', openAdmin, {size:20});
+  const ev = cfgEvent();
+  if (!(toast2 && toast2.t > 0) && (CFG.msg || ev)) { panel(c, W / 2 - 330, 410, 660, 46, '#ffe9a8'); small(c, CFG.msg ? (CFG.msg + (ev ? ' · ' + ev : '')) : ev, W / 2, 433, '#8f2114', 'center', 15); }
   txt(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga', W / 2, 486, 22, '#fff');
   if (FB) button(c, 14, 62, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
   small(c, FB && NET.uid ? 'Angemeldet als ' + shortName(ACC.user) + (p2pName() !== ACC.user ? ' (Spielername ' + shortName(p2pName()) + ')' : '') + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : NET.cloud === 'fehler' ? ' · Konto nicht erreichbar' : ' · Konto wird geladen …') : NET.p2p ? 'Spieler: ' + p2pName() + ' · Ohne Konto: Spielstand nur auf diesem Gerät' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
@@ -1665,6 +1669,7 @@ function accMenu() {
 }
 function accInit(invite) {
   if (!FB) return;
+  cfgLoad(); setInterval(cfgLoad, 300000);
   let st = null; try { st = JSON.parse(localStorage.getItem(ACC.k)); } catch (e) {}
   if (st && st.rt) {
     ACC.rt = st.rt; ACC.user = st.user || ''; NET.uid = st.uid; NET.fb = true; NET.cloud = '';
@@ -1738,7 +1743,7 @@ async function topLoad() {
     const q = {structuredQuery:{from:[{collectionId:'names'}], orderBy:[{field:{fieldPath:'rp'}, direction:'DESCENDING'}], limit:200}};
     const r = await fsReq('POST', FSB().replace(/\/$/, '') + ':runQuery', q);
     const s = seasonOf(Date.now()), all = [];
-    for (const x of (r || [])) if (x && x.document) { const o = fromF(x.document); if (o.rs === s && o.user) all.push(o); }
+    for (const x of (r || [])) if (x && x.document) { const o = fromF(x.document); if (o.rs === s && o.user && !cfgHidden(o.user)) all.push(o); }
     const mine = all.find(o => o.uid === NET.uid);
     if (mine) mine.rp = save.rk.rp; else if (save.rk.season === s) all.push({user:ACC.user, uid:NET.uid, rp:save.rk.rp, rw:save.rk.w});
     all.sort((a, b) => b.rp - a.rp || (b.rw || 0) - (a.rw || 0));
@@ -1782,6 +1787,79 @@ function sceneTop(c, dt) {
   button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, W / 2 - 110, 484, 220, 48, 'Zur Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   if (FB && NET.uid && ACC.user) button(c, W - 190, 478, 170, 52, 'Neu laden', '#2f7de1', () => { TOP.st = 'laden'; topPush(); setTimeout(topLoad, 600); }, {size:22, off:TOP.st === 'laden'});
+}
+// ---- Admin: Einstellungen in config/game (lesen alle, schreiben nur die Admin-Konto-ID laut Firestore-Regel) ----
+const CFG_URL = () => FSB() + 'config/game';
+const CFG_NUM = {rk:[70, 150, 5], gold:[50, 500, 50], kr:[50, 500, 50]};
+function cfgApply(o) {
+  for (const k in CFG_NUM) if (typeof o[k] === 'number') CFG[k] = Math.max(CFG_NUM[k][0], Math.min(CFG_NUM[k][1], o[k]));
+  CFG.chest = o.chest ? 1 : 0; CFG.msg = String(o.msg || '').slice(0, 90); CFG.hide = String(o.hide || ''); CFG.admin = String(o.admin || '');
+}
+async function cfgLoad() {
+  try { const r = await fetch(CFG_URL()); if (r.ok) cfgApply(fromF(await r.json())); } catch (e) {}
+}
+function cfgHidden(u) { const h = lc(CFG.hide).split(/[\s,;]+/).filter(Boolean); return h.includes(lc(u)); }
+function cfgEvent() {
+  const a = [];
+  if (CFG.gold > 100) a.push('Event: ' + (CFG.gold / 100) + '× Gold');
+  if (CFG.kr > 100) a.push((a.length ? '' : 'Event: ') + (CFG.kr / 100) + '× Kronen');
+  if (CFG.chest) a.push((a.length ? '' : 'Event: ') + '2 Truhen pro Ranglistensieg');
+  return a.join(' · ');
+}
+let ADM = null, admTaps = [];
+function adminTap() { const n = Date.now(); admTaps = admTaps.filter(t => n - t < 3000); admTaps.push(n); if (admTaps.length >= 5) { admTaps = []; openAdmin(); } }
+function openAdmin() {
+  ADM = {d:Object.assign({}, CFG), st:'', msg:''}; go('admin');
+  if (FB) cfgLoad().then(() => { if (ADM) ADM.d = Object.assign({}, CFG); });
+}
+function admRule() { return "match /config/{doc} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == '" + (NET.uid || 'DEINE-KONTO-ID') + "';\n}"; }
+async function admSave() {
+  const d = ADM.d; ADM.st = 'speichern';
+  const body = toF({rk:d.rk, gold:d.gold, kr:d.kr, chest:d.chest ? 1 : 0, msg:d.msg || '', hide:d.hide || '', admin:NET.uid, at:Date.now()});
+  try { await fsReq('PATCH', CFG_URL(), body); cfgApply(fromF(body)); ADM.st = 'ok'; sfx('buy'); }
+  catch (e) { ADM.st = e.status === 403 ? 'verboten' : 'fehler'; }
+}
+function sceneAdmin(c, dt) {
+  drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.6)'; FULL(c);
+  txt(c, 'Admin', W / 2, 34, 46, '#ffe14d');
+  if (!FB || !NET.uid || !ACC.user) {
+    panel(c, W / 2 - 330, 90, 660, 300);
+    wrapText(c, FB ? 'Melde dich zuerst mit deinem Admin-Konto an.' : 'Die Admin-Seite gibt es nur in der Web-Version mit Konto.', W / 2, 230, 560, 24, '#5a3a22', 20, 'center');
+    button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
+    return;
+  }
+  const d = ADM.d, x0 = W / 2 - 330;
+  panel(c, x0, 66, 660, 400);
+  const rowNum = (i, k, label, fmt) => {
+    const y = 100 + i * 50, [mn, mx, st] = CFG_NUM[k];
+    small(c, label, x0 + 30, y, '#5a3a22', 'left', 18);
+    button(c, x0 + 400, y - 18, 50, 36, '−', '#8a6a4a', () => { d[k] = Math.max(mn, d[k] - st); ADM.st = ''; }, {size:24, off:d[k] <= mn});
+    txt(c, fmt(d[k]), x0 + 515, y + 1, 22, '#2f7de1', 'center', '#d9c294');
+    button(c, x0 + 580, y - 18, 50, 36, '+', '#8a6a4a', () => { d[k] = Math.min(mx, d[k] + st); ADM.st = ''; }, {size:24, off:d[k] >= mx});
+  };
+  rowNum(0, 'rk', 'Ranglisten-Bots (Stärke)', v => v + ' %');
+  rowNum(1, 'gold', 'Gold-Belohnung', v => (v / 100) + '×');
+  rowNum(2, 'kr', 'Kronen-Belohnung', v => (v / 100) + '×');
+  small(c, 'Truhen-Event (2 Truhen pro Sieg)', x0 + 30, 250, '#5a3a22', 'left', 18);
+  button(c, x0 + 400, 232, 110, 36, 'An', d.chest ? '#3f8a30' : '#8a6a4a', () => { d.chest = 1; ADM.st = ''; }, {size:20});
+  button(c, x0 + 520, 232, 110, 36, 'Aus', d.chest ? '#8a6a4a' : '#c0392b', () => { d.chest = 0; ADM.st = ''; }, {size:20});
+  small(c, 'Nachricht im Hauptmenü', x0 + 30, 300, '#5a3a22', 'left', 18);
+  small(c, d.msg ? '«' + (d.msg.length > 34 ? d.msg.slice(0, 33) + '…' : d.msg) + '»' : '(keine)', x0 + 30, 322, '#8a6a4a', 'left', 14);
+  button(c, x0 + 400, 282, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Nachricht im Hauptmenü', ok:'Übernehmen', note:'Leer lassen = keine Nachricht.',
+    fields:[{k:'m', label:'Text (max. 90 Zeichen)', value:d.msg, max:90}], submit:v => { d.msg = v.m.trim(); ADM.st = ''; return null; }}), {size:20});
+  small(c, 'In der Bestenliste ausblenden', x0 + 30, 360, '#5a3a22', 'left', 18);
+  small(c, d.hide ? (d.hide.length > 36 ? d.hide.slice(0, 35) + '…' : d.hide) : '(niemand)', x0 + 30, 382, '#8a6a4a', 'left', 14);
+  button(c, x0 + 400, 342, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Spieler ausblenden', ok:'Übernehmen', note:'Spielernamen mit Komma trennen.',
+    fields:[{k:'h', label:'Namen', value:d.hide, max:400}], submit:v => { d.hide = v.h.trim(); ADM.st = ''; return null; }}), {size:20});
+  button(c, x0 + 30, 410, 200, 40, 'Standard', '#8a6a4a', () => { Object.assign(d, {rk:100, gold:100, kr:100, chest:0}); ADM.st = ''; }, {size:20});
+  const stx = {speichern:['Wird gespeichert …', '#5a3a22'], ok:['Gespeichert. Gilt für alle Spieler (spätestens nach 5 Minuten).', '#3f8a30'],
+    verboten:['Keine Berechtigung: die Firebase-Regel für dein Konto fehlt noch.', '#c0392b'], fehler:['Speichern fehlgeschlagen. Später nochmals versuchen.', '#c0392b']}[ADM.st];
+  if (stx) wrapText(c, stx[0], x0 + 440, 422, 380, 16, stx[1], 14, 'center');
+  small(c, 'Deine Konto-ID: ' + NET.uid, W / 2, 474, '#e6d3a8', 'center', 13);
+  button(c, 20, 482, 150, 50, 'Zurück', '#8a6a4a', () => { ADM = null; go('title'); }, {size:24});
+  button(c, W / 2 - 120, 486, 240, 46, 'Regel kopieren', '#7a2fb0', () => { try { navigator.clipboard.writeText(admRule()).then(() => { toast = {s:'Regel kopiert', t:2}; }); } catch (e) {} }, {size:20});
+  button(c, W - 200, 482, 180, 50, 'Speichern', '#3f8a30', admSave, {size:24, off:ADM.st === 'speichern'});
+  if (toast && (toast.t -= dt) > 0) { panel(c, W / 2 - 200, 200, 400, 50, '#e6d3a8'); txt(c, toast.s, W / 2, 226, 20, '#3f8a30'); }
 }
 function frStop() { FR.on = false; if (FR.poll) clearInterval(FR.poll); FR.poll = null; FR.seen = {}; }
 async function frTick() {
@@ -2135,7 +2213,7 @@ function drawResultRanked(c) {
   else if (res.li < res.li0) txt(c, 'Abstieg in die ' + L.n + '-Liga', W / 2, 252, 24, '#c0392b', 'center', '#d9c294');
   coin(c, W / 2 - 130, 290, 13); txt(c, '+' + res.gold + ' Gold', W / 2 - 110, 291, 26, '#ffe14d', 'left');
   crown(c, W / 2 + 50, 290, 1.1); txt(c, '+' + res.kr + ' Kronen', W / 2 + 72, 291, 26, '#ffe14d', 'left');
-  if (res.chest >= 0) { chestIcon(c, W / 2 - 90, 346, 0.34, res.chest, 0, 0); txt(c, CHEST[res.chest] + ' erhalten!', W / 2 - 50, 346, 24, '#2f7de1', 'left', '#d9c294'); }
+  if (res.chest >= 0) { chestIcon(c, W / 2 - 90, 346, 0.34, res.chest, 0, 0); txt(c, (CFG.chest ? '2 × ' : '') + CHEST[res.chest] + ' erhalten!', W / 2 - 50, 346, 24, '#2f7de1', 'left', '#d9c294'); }
   else small(c, 'Kein Problem: Bei der Niederlage verlierst du nur wenige Punkte.', W / 2, 346, '#5a3a22');
   button(c, W / 2 - 230, 396, 140, 58, 'Rangliste', '#8a6a4a', () => go('ranked'), {size:22});
   if (save.chests.length) button(c, W / 2 - 75, 396, 150, 58, 'Truhe öffnen', '#3f8a30', () => openChestScene('ranked'), {size:22});
@@ -2236,6 +2314,7 @@ function frame(now) {
   else if (scene === 'krieger') sceneKrieger(ctx, dt);
   else if (scene === 'ranked') sceneRanked(ctx, dt);
   else if (scene === 'top') sceneTop(ctx, dt);
+  else if (scene === 'admin') sceneAdmin(ctx, dt);
   else if (scene === 'search') sceneSearch(ctx, dt);
   else if (scene === 'chest') sceneChest(ctx, dt);
   else sceneTitle(ctx, dt);
