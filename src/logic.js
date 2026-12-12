@@ -299,7 +299,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {}))}; }
+function loadout(sv) { return {v:VERSION, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -315,6 +315,7 @@ function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   const o = {v:VERSION, max:n(lo && lo.max, 1, MAXLV), up:{}, ul:{}, tr:{}};
   for (const k of UPG_KEYS) o.up[k] = n(lo && lo.up && lo.up[k], 0, UPG[k].max);
   for (const k of ORDER) { o.ul[k] = n(lo && lo.ul && lo.ul[k], 1, UMAX); const t = lo && lo.tr && lo.tr[k]; o.tr[k] = trValid(t, spFor(o.ul[k])) ? t.slice() : trNew(); }
+  o.skin = {}; for (const k of ORDER) { const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) o.skin[k] = id; }
   o.deck = cleanDeck(lo && lo.deck, o.max);
   if (!o.deck.length) o.deck = ORDER.filter(k => UNITS[k].unlock <= o.max).slice(0, DECK);
   return o;
@@ -372,6 +373,7 @@ class Battle {
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
+    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? cleanLoadout(opts.pvp) : null; // für die Gegner-Ansicht
     this.sfx = null;
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
