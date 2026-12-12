@@ -215,14 +215,15 @@ function seasonCheck(sv, now) { // neue Saison: Belohnung nach bester Liga, Punk
 function addChest(sv, tier) { sv.chests = sv.chests || []; if (sv.chests.length < 30) sv.chests.push(tier); }
 const BOT_A = ['Graf', 'Baron', 'Ritter', 'Lady', 'Hexe', 'Fürst', 'Herzogin', 'Söldner', 'Mönch', 'Jarl'];
 const BOT_B = ['Rabenherz', 'Eisenzahn', 'Blutmond', 'Nebelklinge', 'Aschenkron', 'Wolfsbann', 'Dornfels', 'Schattenfurt', 'Grimmbart', 'Krähenstein', 'Sturmfang', 'Moorgrund'];
-function makeBot(rp, rand) {
+function makeBot(rp, rand, maxPts) { // maxPts: Bots haben nie mehr Skillpunkte als der Spieler im Schnitt
   rand = rand || Math.random;
   const brp = Math.max(0, Math.round(rp + (rand() - 0.45) * 140)), li = league(brp);
   const pool = ORDER.slice(), deck = [];
   while (deck.length < DECK) deck.push(pool.splice((rand() * pool.length) | 0, 1)[0]);
   if (!deck.some(k => UNITS[k].proj)) deck[7] = 'bogen';
   const tr = {}, skin = {};
-  for (const k of ORDER) tr[k] = trRandom(rand, [2, 4, 5, 6, 8, 10][li]);
+  const pts = Math.min([2, 4, 5, 6, 8, 10][li], maxPts === undefined ? SP : maxPts);
+  for (const k of ORDER) tr[k] = trRandom(rand, pts);
   for (const k of deck) if (rand() < 0.25 + li * 0.1) { const s = SKINS[(rand() * (li >= 3 ? 12 : 7)) | 0]; skin[k] = s.id; }
   const iq = Math.min(0.95, 0.12 + li * 0.15 + (brp - LEAGUES[li].min) / 4000);
   return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq};
@@ -362,7 +363,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq;
-      const bm = [0.85, 0.95, 1.05, 1.14, 1.25, 1.38][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
+      const bm = [0.78, 0.86, 0.97, 1.08, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.S[1] = sideFrom(lo);
@@ -502,7 +503,7 @@ class Battle {
     const s = this.S[sd], iq = s.iq || 0;
     if (iq <= 0) return;
     for (const k of s.deck) {
-      if (!this.skillReady(k, sd) || Math.random() > iq) continue;
+      if (!this.skillReady(k, sd) || Math.random() > (this.rk ? iq * iq * 1.2 : iq)) continue;
       const own = this.mine(k, sd);
       const near = own.some(u => this.units.some(e => e.side !== sd && e.hp > 0 && Math.abs(e.x - u.x) < (UNITS[k].proj ? 260 : 120)));
       const hurt = this.units.some(a => a.side === sd && a.hp < a.max * 0.6);
@@ -774,4 +775,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor};
+if (typeof module !== 'undefined') module.exports = {Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
