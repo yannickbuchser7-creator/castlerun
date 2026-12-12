@@ -808,6 +808,7 @@ function kronenBadge(c, x, y) {
 }
 function small(c, s, x, y, col, align, sz) { c.font = (sz || 15) + 'px system-ui, sans-serif'; c.fillStyle = col || '#e6d3a8'; c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 function go(s) {
+  oppView = false;
   if (B && B.pvp) netLeaveMatch();
   scene = s; paused = false; if (s !== 'battle') { B = null; res = null; }
 }
@@ -861,10 +862,10 @@ function sceneBattle(c, dt) {
   rr(c, 14, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 36, 65, 12); txt(c, String(Math.max(0, Math.floor(b.coins))), 56, 66, 26, '#ffe14d', 'left');
   if (b.pvp) {
     txt(c, 'Online-Duell', W / 2, 26, 30, '#fff');
-    if (!res) button(c, W / 2 - 70, 48, 140, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22});
+    if (!res) { button(c, W / 2 - 130, 48, 130, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22}); button(c, W / 2 + 6, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; }, {size:22}); }
   } else {
     txt(c, b.rk ? 'Rangliste · ' + LEAGUES[league(save.rk.rp)].n : b.aiLvl ? 'KI-Duell · Stufe ' + b.aiLvl : 'Level ' + b.L + (b.L % 10 === 0 ? ' · Boss' : ''), W / 2, 26, 30, '#fff');
-    if (b.rk) { speed = 1; button(c, W / 2 - 32, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); }
+    if (b.rk) { speed = 1; button(c, W / 2 - 96, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); button(c, W / 2 - 22, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; paused = true; }, {size:22}); }
     else {
     button(c, W / 2 - 74, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24});
     button(c, W / 2 + 10, 48, 64, 40, 'x' + speed, speed > 1 ? '#e08a2f' : '#8a6a4a', () => { speed = speed > 1 ? 1 : 2; }, {size:24});
@@ -917,7 +918,8 @@ function sceneBattle(c, dt) {
     endTimer += dt;
     if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk && res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); }
   }
-  if (res) drawResult(c);
+  if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
+  if (res) { oppView = false; drawResult(c); }
   else if (paused && !b.pvp) drawPause(c);
 }
 
@@ -1256,6 +1258,7 @@ class NetView {
     this.S[1] = {vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
     this.S[-1] = {vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
     ORDER.forEach(k => { this.S[1].cool[k] = 0; this.S[1].sk[k] = 0; });
+    this.oppLo = cleanLoadout(oppLo);
     this.abilMax = 28; this.over = 0; this.n = 0; this.cap = 28; this.lastRn = 0; this.rawCoins = 0;
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
@@ -1295,7 +1298,7 @@ class NetView {
       const k = KIDX[a[1]]; if (!k) continue;
       const id = num(a[0]); keep.add(id);
       let u = this.map.get(id);
-      if (!u) { u = {k, side:-Math.sign(num(a[2])) || 1, x:W - num(a[3]), y:num(a[4]), hp:num(a[5]), max:100, anim:Math.random() * 6, walk:true, atk:0, hit:0}; if (u.side > 0 && save.skin[k]) u.skin = save.skin[k]; this.map.set(id, u); }
+      if (!u) { u = {k, side:-Math.sign(num(a[2])) || 1, x:W - num(a[3]), y:num(a[4]), hp:num(a[5]), max:100, anim:Math.random() * 6, walk:true, atk:0, hit:0}; if (u.side > 0 && save.skin[k]) u.skin = save.skin[k]; else if (u.side < 0 && this.oppLo.skin[k]) u.skin = this.oppLo.skin[k]; this.map.set(id, u); }
       u.st = num(a[8]);
       u.tx = W - num(a[3]); u.y = num(a[4]);
       const hp = num(a[5]); if (hp < u.hp) u.hit = 0.15; u.hp = Math.max(1, hp);
@@ -2119,6 +2122,43 @@ function sceneChest(c, dt) {
       button(c, W / 2 + 130, 466, 210, 58, 'Fertig', '#8a6a4a', () => go(chestBack), {size:24});
     }
   }
+}
+
+// ----- Gegner ansehen (Duell und Rangliste) -----
+let oppView = false;
+function closeOpp() { oppView = false; if (B && B.rk) paused = false; }
+function drawOpp(c, b) {
+  const lo = b.oppLo, name = b.rk ? b.rk.name : NET.oppName, rk = !!b.rk;
+  c.fillStyle = 'rgba(20,12,6,.7)'; FULL(c);
+  panel(c, 20, 14, 920, 512);
+  txt(c, shortName(name), 44, 44, 32, '#c0392b', 'left', '#d9c294');
+  small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Werte wie Stufe 10' : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
+  button(c, 776, 26, 150, 44, 'Schliessen', '#3f8a30', closeOpp, {size:22});
+  lo.deck.slice(0, DECK).forEach((k, i) => {
+    const x = 34 + (i % 4) * 226, y = 90 + ((i / 4) | 0) * 214, w = 216, h = 204, d = UNITS[k], big = k === 'ritter' || k === 'drache' || k === 'katapult';
+    const lv = lo.ul[k] || 1, a = lo.tr[k] || trNew(), used = trUsed(a);
+    rr(c, x, y, w, h, 12); P(c, '#e6d3a8', 2.5);
+    c.save(); rr(c, x + 2, y + 2, 80, 90, 10); c.clip();
+    drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:lo.skin[k] || ''}, x + 42 - (k === 'drache' ? 6 : 0), y + 84, big ? 0.55 : 0.78);
+    c.restore();
+    txt(c, d.name, x + 148, y + 20, d.name.length > 11 ? 15 : 19, '#5a3a22', 'center', '#e6d3a8');
+    circ(c, x + 108, y + 46, 13); P(c, '#2f7de1', 2); txt(c, String(lv), x + 108, y + 47, 15, '#fff');
+    small(c, 'Stufe ' + lv, x + 126, y + 46, '#5a3a22', 'left', 12);
+    if (lo.skin[k]) { const sk = SKIN_BY[lo.skin[k]]; rr(c, x + 100, y + 78, 108, 15, 7); c.fillStyle = RAR_COL[sk.r]; c.fill(); small(c, 'Skin ' + sk.n, x + 154, y + 86, '#2a1a12', 'center', 10); }
+    small(c, used + ' Skillpunkte', x + 126, y + 66, '#7a2fb0', 'left', 12);
+    skillIcon(c, x + 14, y + 106, 8, '#e0442f'); small(c, SKILLS[k].n, x + 26, y + 106, '#c0392b', 'left', 13);
+    TREES[k].forEach((br, bi) => {
+      const yy = y + 130 + bi * 22, pts = a[bi * 3] + a[bi * 3 + 1] + a[bi * 3 + 2];
+      rr(c, x + 8, yy - 9, 8, 18, 3); c.fillStyle = br.c; c.fill();
+      small(c, br.n, x + 22, yy, pts ? '#2a1a12' : '#9a8a70', 'left', 12);
+      for (let j = 0; j < 6; j++) { circ(c, x + 112 + j * 11, yy, 4); c.fillStyle = j < pts ? br.c : '#cbb994'; c.fill(); }
+      if (a[bi * 3 + 2]) txt(c, '★', x + 186, yy + 1, 14, '#c0392b');
+    });
+    const caps = TREES[k].filter((br, bi) => a[bi * 3 + 2]).map(br => br.nodes[2].n);
+    small(c, caps.length ? '★ ' + caps.join(', ') : 'kein Meister-Skill', x + w / 2, y + h - 12, caps.length ? '#c0392b' : '#9a8a70', 'center', 12);
+    btns.push({x, y, w, h, fn:closeOpp});
+  });
+  btns.push({x:776, y:26, w:150, h:44, fn:closeOpp});
 }
 
 let last = performance.now();
