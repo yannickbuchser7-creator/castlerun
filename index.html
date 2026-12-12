@@ -417,7 +417,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq;
-      const bm = [0.78, 0.86, 0.97, 1.08, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
+      const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.S[1] = sideFrom(lo);
@@ -1747,7 +1747,7 @@ function sceneBattle(c, dt) {
   // Ende
   if (b.over && !res) {
     endTimer += dt;
-    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk && res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); }
+    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk && res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); if (res.rk) topPush(); }
   }
   if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
   if (res) { oppView = false; drawResult(c); }
@@ -1814,9 +1814,10 @@ function sceneTitle(c, dt) {
   button(c, W / 2 - 316, 262, 304, 66, 'Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:34});
   button(c, W / 2 + 12, 262, 304, 66, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:34});
   if (save.chests.length) { circ(c, W / 2 + 306, 266, 15); P(c, '#e0442f', 3); txt(c, String(save.chests.length), W / 2 + 306, 267, 18, '#fff'); }
-  button(c, W / 2 - 316, 342, 200, 54, 'Krieger', '#b8862b', () => go('krieger'), {size:26});
-  button(c, W / 2 - 100, 342, 200, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:26});
-  button(c, W / 2 + 116, 342, 200, 54, 'Online-Duell', '#c0392b', () => go('online'), {size:24});
+  button(c, W / 2 - 316, 342, 152, 54, 'Krieger', '#b8862b', () => go('krieger'), {size:24});
+  button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 + 4, 342, 152, 54, 'Bestenliste', '#1f7a6a', openTop, {size:22});
+  button(c, W / 2 + 164, 342, 152, 54, 'Online-Duell', '#c0392b', () => go('online'), {size:21});
   kronenBadge(c, W - 166, 14); goldBadge(c, W - 166, 60);
   if (!save.seen.v2) { save.seen.v2 = 1; store(); toast2 = {s:'Neu: Mönch und Berserker, Skillbäume, Spezialfähigkeiten, Rangliste mit Truhen und Skins!', t:7}; }
   if (toast2 && (toast2.t -= dt) > 0) { panel(c, W / 2 - 330, 410, 660, 46, '#e6d3a8'); small(c, toast2.s, W / 2, 433, '#2f7de1', 'center', 15); }
@@ -2550,9 +2551,68 @@ async function frBoot() {
   try { const d = await fsReq('GET', FSB() + 'names/' + lc(ACC.user));
     if (!d) await fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?currentDocument.exists=false', toF({uid:NET.uid, user:ACC.user, seen:Date.now()}));
   } catch (e) {}
+  topPush();
   FR.on = true; FR.lastSeen = 0; FR.lastSt = 0;
   if (!FR.poll) FR.poll = setInterval(frTick, 5000);
   frTick();
+}
+// ---- Bestenliste: Ranglistenpunkte der Saison stehen im öffentlichen Verzeichnis names/{name} (rp, rs = Saison, rw = Siege) ----
+const TOP = {st:'', list:[], me:0, at:0};
+function topPush() {
+  if (!FB || !NET.uid || !ACC.user || !save.rk) return;
+  const rk = save.rk, s = rk.season || seasonOf(Date.now());
+  fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?updateMask.fieldPaths=rp&updateMask.fieldPaths=rs&updateMask.fieldPaths=rw&currentDocument.exists=true', toF({rp:rk.rp, rs:s, rw:rk.w})).catch(() => {});
+}
+async function topLoad() {
+  TOP.st = 'laden'; TOP.list = []; TOP.me = 0;
+  try {
+    const q = {structuredQuery:{from:[{collectionId:'names'}], orderBy:[{field:{fieldPath:'rp'}, direction:'DESCENDING'}], limit:200}};
+    const r = await fsReq('POST', FSB().replace(/\/$/, '') + ':runQuery', q);
+    const s = seasonOf(Date.now()), all = [];
+    for (const x of (r || [])) if (x && x.document) { const o = fromF(x.document); if (o.rs === s && o.user) all.push(o); }
+    const mine = all.find(o => o.uid === NET.uid);
+    if (mine) mine.rp = save.rk.rp; else if (save.rk.season === s) all.push({user:ACC.user, uid:NET.uid, rp:save.rk.rp, rw:save.rk.w});
+    all.sort((a, b) => b.rp - a.rp || (b.rw || 0) - (a.rw || 0));
+    TOP.list = all; TOP.me = all.findIndex(o => o.uid === NET.uid) + 1; TOP.st = 'ok'; TOP.at = Date.now();
+  } catch (e) { TOP.st = 'fehler'; }
+}
+function openTop() {
+  go('top');
+  if (FB && NET.uid && ACC.user && (TOP.st !== 'ok' || Date.now() - TOP.at > 30000)) { topPush(); setTimeout(topLoad, 600); }
+}
+function sceneTop(c, dt) {
+  drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.55)'; FULL(c);
+  txt(c, 'Bestenliste', W / 2, 34, 46, '#ffe14d');
+  const now = Date.now();
+  small(c, 'Rangliste · Saison ' + seasonOf(now) + ' · die besten Spieler mit Konto' + (TOP.st === 'ok' && TOP.list.length ? ' · ' + TOP.list.length + ' dabei' : ''), W / 2, 70, '#e6d3a8', 'center', 16);
+  panel(c, W / 2 - 330, 88, 660, 374);
+  const msg = s => wrapText(c, s, W / 2, 250, 560, 22, '#5a3a22', 20, 'center');
+  if (!FB) msg('Die Bestenliste gibt es in der Web-Version mit Spielerkonto.');
+  else if (!NET.uid || !ACC.user) msg('Melde dich mit einem Konto an, damit du die Bestenliste siehst und selbst darin erscheinst.');
+  else if (TOP.st === 'laden' || !TOP.st) msg('Bestenliste wird geladen …');
+  else if (TOP.st === 'fehler') msg('Die Bestenliste ist gerade nicht erreichbar. Versuche es später nochmals.');
+  else if (!TOP.list.length) msg('Diese Saison hat noch niemand ein Ranglistenspiel gemacht. Sei der Erste!');
+  else {
+    const rows = TOP.list.slice(0, 10), y0 = 108, rh = 29;
+    small(c, 'Platz', W / 2 - 290, y0, '#8a6a4a', 'center', 13); small(c, 'Spieler', W / 2 - 240, y0, '#8a6a4a', 'left', 13);
+    small(c, 'Liga', W / 2 + 120, y0, '#8a6a4a', 'center', 13); small(c, 'Punkte', W / 2 + 270, y0, '#8a6a4a', 'right', 13);
+    const row = (o, i, y) => {
+      const me = o.uid === NET.uid, li = league(o.rp);
+      if (me) { rr(c, W / 2 - 316, y - 14, 632, 28, 8); c.fillStyle = 'rgba(255,225,77,.45)'; c.fill(); }
+      if (i < 3) { circ(c, W / 2 - 290, y, 12); P(c, ['#e0b020', '#b9c4cf', '#b0762a'][i], 2); }
+      txt(c, String(i + 1), W / 2 - 290, y + 1, 17, i < 3 ? '#fff' : '#5a3a22', 'center', i < 3 ? OL : '#d9c294');
+      txt(c, shortName(o.user) + (me ? ' (du)' : ''), W / 2 - 240, y + 1, 19, me ? '#8f2114' : '#5a3a22', 'left', '#d9c294');
+      leagueEmblem(c, W / 2 + 70, y + 1, li, 0.17);
+      txt(c, LEAGUES[li].n, W / 2 + 88, y + 1, 17, LEAGUES[li].c, 'left', '#3a2a22');
+      txt(c, String(o.rp), W / 2 + 270, y + 1, 19, '#5a3a22', 'right', '#d9c294');
+    };
+    rows.forEach((o, i) => row(o, i, y0 + 24 + i * rh));
+    if (TOP.me > 10) { small(c, '…', W / 2, y0 + 24 + 10 * rh - 8, '#8a6a4a'); row(TOP.list[TOP.me - 1], TOP.me - 1, y0 + 24 + 10 * rh + 10); }
+    else if (!TOP.me) small(c, 'Du bist noch nicht dabei: spiele diese Saison ein Ranglistenspiel.', W / 2, y0 + 24 + 10 * rh + 8, '#8a6a4a');
+  }
+  button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
+  button(c, W / 2 - 110, 484, 220, 48, 'Zur Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
+  if (FB && NET.uid && ACC.user) button(c, W - 190, 478, 170, 52, 'Neu laden', '#2f7de1', () => { TOP.st = 'laden'; topPush(); setTimeout(topLoad, 600); }, {size:22, off:TOP.st === 'laden'});
 }
 function frStop() { FR.on = false; if (FR.poll) clearInterval(FR.poll); FR.poll = null; FR.seen = {}; }
 async function frTick() {
@@ -3006,6 +3066,7 @@ function frame(now) {
   else if (scene === 'netwait') sceneNetWait(ctx, dt);
   else if (scene === 'krieger') sceneKrieger(ctx, dt);
   else if (scene === 'ranked') sceneRanked(ctx, dt);
+  else if (scene === 'top') sceneTop(ctx, dt);
   else if (scene === 'search') sceneSearch(ctx, dt);
   else if (scene === 'chest') sceneChest(ctx, dt);
   else sceneTitle(ctx, dt);
