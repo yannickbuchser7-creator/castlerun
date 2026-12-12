@@ -234,11 +234,11 @@ function settleRanked(sv, win, bot) {
   if (win) { rk.streak = Math.max(0, rk.streak) + 1; d = Math.round(28 + diff * 8) + Math.min(4, rk.streak - 1) * 4; rk.w++; }
   else { rk.streak = 0; d = -Math.round((18 - diff * 6) * [0.4, 0.7, 1, 1, 1.1, 1.2][li0]); rk.l++; }
   rk.rp = Math.max(0, rk.rp + d); rk.best = Math.max(rk.best, rk.rp); rk.sbest = Math.max(rk.sbest || 0, rk.rp);
-  const li = league(rk.rp), gold = win ? 25 + li * 10 + Math.min(4, rk.streak - 1) * 5 : 6;
+  const li = league(rk.rp), gold = Math.round((win ? 25 + li * 10 + Math.min(4, rk.streak - 1) * 5 : 6) * cfgF('gold')), kr = Math.round((win ? 6 : 2) * cfgF('kr'));
   sv.gold = (sv.gold || 0) + gold;
-  if (win) addChest(sv, li);
-  sv.kronen += win ? 6 : 2;
-  return {rk:true, win, d, rp:rk.rp, li, li0, gold, kr:win ? 6 : 2, chest:win ? li : -1, streak:rk.streak, bot:bot.name};
+  if (win) { addChest(sv, li); if (CFG.chest) addChest(sv, li); }
+  sv.kronen += kr;
+  return {rk:true, win, d, rp:rk.rp, li, li0, gold, kr, chest:win ? li : -1, streak:rk.streak, bot:bot.name};
 }
 
 // ---------- Burg-Ausbau ----------
@@ -363,7 +363,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq;
-      const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
+      const bm = ([0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.S[1] = sideFrom(lo);
@@ -744,6 +744,9 @@ class Battle {
 }
 
 // Belohnung nach dem Feldzug-Kampf (verändert den Spielstand)
+// Admin-Einstellungen (aus Firestore config/game, sonst Standard). Faktoren in Prozent.
+const CFG = {rk:100, gold:100, kr:100, chest:0, msg:'', hide:'', admin:''};
+const cfgF = k => Math.max(0.2, Math.min(10, (+CFG[k] || 100) / 100));
 function settle(sv, b) {
   const L = b.L, win = b.over > 0;
   let kr, st = 0, newUnit = null, newAbil = false;
@@ -759,20 +762,21 @@ function settle(sv, b) {
       newAbil = sv.max === ABIL_UNLOCK;
     }
   } else kr = 1 + Math.floor(L / 10);
+  kr = Math.round(kr * cfgF('kr'));
   sv.kronen += kr;
   return {win, st, kr, newUnit, newAbil, L};
 }
 function settleAi(sv, win) {
   const a = sv.ai || {lvl:1, best:0, w:0};
-  const kr = win ? 8 + a.lvl * 2 : 3;
+  const kr = Math.round((win ? 8 + a.lvl * 2 : 3) * cfgF('kr'));
   if (win) { a.w = (a.w || 0) + 1; a.best = Math.max(a.best || 0, a.lvl); a.lvl += 3; } else a.lvl = Math.max(1, a.lvl - 1);
   sv.ai = a; sv.kronen += kr;
   return {win, st:0, kr, ai:true, lvl:a.lvl};
 }
 function settlePvp(sv, win) {
-  const kr = win ? 12 : 4;
+  const kr = Math.round((win ? 12 : 4) * cfgF('kr'));
   sv.kronen += kr; if (win) sv.pvpW = (sv.pvpW || 0) + 1; else sv.pvpL = (sv.pvpL || 0) + 1;
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
