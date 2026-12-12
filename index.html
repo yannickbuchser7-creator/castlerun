@@ -2727,7 +2727,7 @@ function sceneKrieger(c, dt) {
     drawUnit(c, {k, side:1, x:0, y:0, anim:sel ? T : 0, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 34 - (k === 'drache' ? 6 : 0), y + 68, big ? 0.46 : 0.64);
     c.restore();
     txt(c, UNITS[k].name, x + 102, y + 20, UNITS[k].name.length > 10 ? 15 : 19, '#5a3a22', 'center', sel ? '#ffe9a8' : '#d9c294');
-    small(c, 'Stufe ' + (save.ul[k] || 1) + ' · ' + trUsed(save.tr[k]) + ' / ' + spFor(save.ul[k]) + ' Punkte', x + 102, y + 40, '#8a6a4a', 'center', 11);
+    small(c, 'Stufe ' + (save.ul[k] || 1) + ' · ' + trUsed(save.tr[k]) + '/' + spFor(save.ul[k]) + ' Pkt.', x + 102, y + 40, '#8a6a4a', 'center', 11);
     if (inDeck) { rr(c, x + 74, y + 50, 56, 17, 8); P(c, '#3f8a30', 1.5); small(c, 'im Deck', x + 102, y + 59, '#fff', 'center', 11); }
     btns.push({x, y, w, h, fn:() => { kSel = k; }});
   });
