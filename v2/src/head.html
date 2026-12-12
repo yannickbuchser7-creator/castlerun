@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>CastleRun II</title>
+<meta name="claude:search" content="CastleRun ist ein 2D-Burgen-Kampfspiel im Comic-Stil mit mittelalterlichem Thema. Zwei Burgen stehen sich gegenüber; man gibt Münzen aus, um Bauern, Schwertkämpfer, Bogenschützen, Ritter, Katapulte und Drachen loszuschicken, und zerstört die gegnerische Burg. 100 Level mit stärker werdenden Gegnern, Boss-Levels, Burg- und Kämpfer-Upgrades sowie Online-Duelle gegen Freunde und ein endloser KI-Modus. Version 2 mit Mönch und Berserker, Skillbäumen mit drei Ästen, Spezialfähigkeiten, Konter-System, einer Rangliste mit Ligen gegen Bots sowie Truhen mit Zufalls-Skins. Ein Lane-Battle- oder Tower-Defense-artiges Strategiespiel für das Handy.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bangers&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;height:100%;background:#2a1a12;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+body{display:flex;align-items:center;justify-content:center;font-family:Bangers,Impact,sans-serif}
+canvas{display:block;touch-action:none}
+#loading{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#ffe14d;font-size:40px}
+#rot{display:none;position:fixed;inset:0;background:#2a1a12;color:#fff;flex-direction:column;align-items:center;justify-content:center;gap:18px;text-align:center;padding:24px;z-index:7}
+#rot p{font-size:34px;margin:0;color:#ffe14d;letter-spacing:1px}
+#rot span{font:16px/1.4 system-ui,sans-serif;color:#f6e3b8;max-width:300px}
+#rot button{font:24px Bangers,Impact,sans-serif;padding:12px 26px;border-radius:14px;border:3px solid #2a1a12;background:#4fae3a;color:#fff;box-shadow:0 5px 0 #000;min-height:44px}
+.phone{width:70px;height:110px;border:5px solid #f6e3b8;border-radius:14px;animation:turn 2s ease-in-out infinite}
+@keyframes turn{0%,30%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+@media (prefers-reduced-motion:reduce){.phone{animation:none;transform:rotate(-90deg)}}
+@media (orientation:portrait) and (max-width:700px){#rot{display:flex}}
+#dlg{display:none;position:fixed;inset:0;background:rgba(20,12,8,.72);z-index:6;align-items:center;justify-content:center;padding:12px}
+#dlg.on{display:flex}
+#dlg form{background:#d9c294;border:3px solid #2a1a12;border-radius:18px;box-shadow:0 8px 0 rgba(0,0,0,.5);padding:18px 22px;width:min(380px,92vw);display:flex;flex-direction:column;gap:10px}
+#dlg h2{margin:0;font:30px Bangers,Impact,sans-serif;color:#5a3a22;letter-spacing:1px;text-align:center}
+#dlg label{font:600 14px system-ui,sans-serif;color:#5a3a22;display:flex;flex-direction:column;gap:4px}
+#dlg input{font:18px system-ui,sans-serif;padding:10px 12px;border-radius:10px;border:2px solid #2a1a12;background:#f6ecd2;color:#2a1a12;-webkit-user-select:text;user-select:text;min-height:44px;box-sizing:border-box}
+#dlg .note{font:14px/1.4 system-ui,sans-serif;color:#5a3a22;text-align:center}
+#dlg .err{font:600 14px system-ui,sans-serif;color:#8f2114;min-height:18px;text-align:center}
+#dlg .row{display:flex;gap:10px}
+#dlg button{flex:1;font:22px Bangers,Impact,sans-serif;padding:10px;border-radius:12px;border:3px solid #2a1a12;color:#fff;box-shadow:0 4px 0 #000;min-height:44px;cursor:pointer}
+#dlg button[type=submit]{background:#3f8a30}#dlg button[type=button]{background:#8a6a4a}
+#dlg .alt{background:none!important;box-shadow:none!important;border:none!important;color:#2f7de1!important;font:600 14px system-ui,sans-serif!important;min-height:30px!important}
+#ios{display:none;position:fixed;left:50%;bottom:8px;transform:translateX(-50%);z-index:4;background:#d9c294;border:2px solid #2a1a12;border-radius:12px;padding:6px 10px 6px 14px;font:13px/1.3 system-ui,sans-serif;color:#2a1a12;align-items:center;gap:10px;max-width:92vw}
+#ios.on{display:flex}#ios button{font:18px system-ui;background:none;border:none;color:#2a1a12;min-width:32px;min-height:32px}
+</style>
+</head>
+<body>
+<div id="loading">CastleRun II lädt …</div>
+<div id="rot"><div class="phone"></div><p>Dreh dein Handy quer</p><span>CastleRun läuft nur im Querformat. Halte dein Handy quer, dann geht es weiter. Ist die automatische Drehung gesperrt, schalte sie im Kontrollzentrum frei.</span><button id="rot-ok" style="display:none">Querformat starten</button></div>
+<div id="dlg"><form autocomplete="on"><h2></h2><div class="fields"></div><div class="err"></div><div class="row"><button type="button">Abbrechen</button><button type="submit">OK</button></div></form></div>
+<div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
+<canvas id="game" width="960" height="540"></canvas>
+<script>
+{
