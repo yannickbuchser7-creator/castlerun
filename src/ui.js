@@ -1075,7 +1075,8 @@ function shopUnits(c) {
     c.globalAlpha = 1;
     txt(c, d.name, x + w / 2, y + 22, d.name.length > 12 ? 18 : 22, '#5a3a22', 'center', '#e6d3a8');
     if (!un) { txt(c, 'ab Level ' + d.unlock, x + 114, y + 100, 18, '#8a6a4a', 'center', '#e6d3a8'); return; }
-    txt(c, 'Stufe ' + l + ' / ' + UMAX, x + 116, y + 50, 17, '#8a6a4a', 'center', '#e6d3a8');
+    txt(c, 'Stufe ' + l + ' / ' + UMAX, x + 116, y + 46, 17, '#8a6a4a', 'center', '#e6d3a8');
+    small(c, spFor(l) + ' Skillpunkte' + (!mx && spFor(l + 1) > spFor(l) ? ' (+1)' : ''), x + 116, y + 62, '#7a2fb0', 'center', 11);
     const hp = v => Math.round(d.hp * pm * unitMul(v)), dm = v => Math.round(d.dmg * pm * unitMul(v));
     small(c, 'Leben ' + hp(l) + (mx ? '' : '→' + hp(l + 1)), x + 116, y + 78, '#5a3a22', 'center', 12);
     small(c, 'Schaden ' + dm(l) + (mx ? '' : '→' + dm(l + 1)), x + 116, y + 100, '#5a3a22', 'center', 12);
@@ -1898,7 +1899,7 @@ function sceneKrieger(c, dt) {
     drawUnit(c, {k, side:1, x:0, y:0, anim:sel ? T : 0, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 34 - (k === 'drache' ? 6 : 0), y + 68, big ? 0.46 : 0.64);
     c.restore();
     txt(c, UNITS[k].name, x + 102, y + 20, UNITS[k].name.length > 10 ? 15 : 19, '#5a3a22', 'center', sel ? '#ffe9a8' : '#d9c294');
-    small(c, trUsed(save.tr[k]) + ' / ' + SP + ' Skillpunkte', x + 102, y + 40, '#8a6a4a', 'center', 11);
+    small(c, 'Stufe ' + (save.ul[k] || 1) + ' · ' + trUsed(save.tr[k]) + '/' + spFor(save.ul[k]) + ' Pkt.', x + 102, y + 40, '#8a6a4a', 'center', 11);
     if (inDeck) { rr(c, x + 74, y + 50, 56, 17, 8); P(c, '#3f8a30', 1.5); small(c, 'im Deck', x + 102, y + 59, '#fff', 'center', 11); }
     btns.push({x, y, w, h, fn:() => { kSel = k; }});
   });
@@ -1922,12 +1923,12 @@ function sceneKrieger(c, dt) {
   button(c, 792, 108, 144, 34, 'Skillbaum', kTab === 'baum' ? '#c0392b' : '#8a6a4a', () => { kTab = 'baum'; }, {size:18});
   button(c, 792, 150, 144, 34, 'Skins ' + ((save.sk[k] || []).length) + '/' + SKINS.length, kTab === 'skins' ? '#c0392b' : '#8a6a4a', () => { kTab = 'skins'; }, {size:18});
   if (kTab === 'baum') {
-    const a = save.tr[k], left = SP - trUsed(a);
+    const lv = save.ul[k] || 1, pts = spFor(lv), a = save.tr[k], left = pts - trUsed(a);
     TREES[k].forEach((br, bi) => {
       const x = 342 + bi * 200, w = 192;
       rr(c, x, 252, w, 24, 10); P(c, br.c, 2); txt(c, br.n, x + w / 2, 265, 17, '#fff');
       br.nodes.forEach((nd, ni) => {
-        const y = 282 + ni * 52, h = 48, idx = bi * 3 + ni, r = a[idx], can = trCan(a, idx), mx = NODE_MAX[ni];
+        const y = 282 + ni * 52, h = 48, idx = bi * 3 + ni, r = a[idx], can = trCan(a, idx, pts), mx = NODE_MAX[ni];
         rr(c, x, y, w, h, 10); P(c, r ? '#f6e0a0' : can ? '#f6ecd2' : '#b5a68a', can ? 3 : 2);
         if (can) { rr(c, x, y, w, h, 10); c.strokeStyle = '#3f8a30'; c.lineWidth = 2; c.stroke(); }
         if (r) { rr(c, x + 3, y + 3, 7, h - 6, 3); c.fillStyle = br.c; c.fill(); }
@@ -1937,7 +1938,7 @@ function sceneKrieger(c, dt) {
         if (can) btns.push({x, y, w, h, fn:() => { a[idx]++; store(); sfx('buy'); }});
       });
     });
-    small(c, 'Frei: ' + left + ' von ' + SP + ' Skillpunkten · ★ Meister braucht 3 Punkte im selben Ast', 344, 450, left ? '#3f8a30' : '#5a3a22', 'left', 12);
+    small(c, 'Stufe ' + lv + ': ' + pts + ' von ' + SP + ' Punkten, frei ' + left + (lv < UMAX ? ' · nächster Punkt auf Stufe ' + (pts * 2 + 2) : ' · alle Punkte!') + ' · ★ braucht 3 im Ast', 344, 450, left ? '#3f8a30' : '#5a3a22', 'left', 12);
     button(c, 818, 436, 118, 28, 'Zurücksetzen', '#8a6a4a', () => { save.tr[k] = trNew(); store(); }, {size:16});
   } else {
     const own = save.sk[k] || [], cells = [null].concat(SKINS);
@@ -2032,7 +2033,7 @@ function sceneRanked(c, dt) {
   button(c, 506, 384, 200, 44, save.chests.length ? 'Truhe öffnen' : 'Keine Truhe', '#3f8a30', () => openChestScene('ranked'), {size:20, off:!save.chests.length});
   button(c, 716, 384, 198, 44, '', '#2f7de1', () => { save.gold -= CHEST_PRICE; addChest(save, li); store(); sfx('buy'); }, {off:save.gold < CHEST_PRICE});
   coin(c, 760, 406, 10); txt(c, 'Kaufen ' + CHEST_PRICE, 776, 407, 20, '#fff', 'left');
-  small(c, 'Fair: Alle Krieger Stufe 10, gleiche Burg. Es zählen Deck, Skillbaum und Timing. Gegner sind Bots, die mit deiner Liga stärker werden.', W / 2, 466, '#e6d3a8', 'center', 12);
+  small(c, 'Gleiche Grundwerte (Stufe 10) und Burg, aber deine Skillbäume zählen: Leveln lohnt sich. Gegner sind Bots, die mit deiner Liga stärker werden.', W / 2, 466, '#e6d3a8', 'center', 12);
   button(c, W / 2 - 150, 478, 300, 56, 'Kampf suchen', '#c0392b', startSearch, {size:30});
   button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   if (rkMsg && (rkMsg.t -= dt) > 0) { panel(c, W / 2 - 300, 200, 600, 54, '#e6d3a8'); txt(c, rkMsg.s, W / 2, 228, 20, '#7a2fb0'); }
