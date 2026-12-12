@@ -1996,7 +1996,8 @@ function chestIcon(c, x, y, s, tier, lid, shake) {
   c.restore();
 }
 let rkMsg = null, SR = null;
-function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
+function myAvgPts() { const d = rankedDeck(save); return Math.ceil(d.reduce((n, k) => n + trUsed(save.tr[k] || trNew()), 0) / d.length); }
+function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts()), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
 function startRanked(bot) {
   B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle';
   toast = {s:'Rangliste: Alle Krieger Stufe 10. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
