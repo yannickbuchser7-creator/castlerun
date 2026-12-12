@@ -417,7 +417,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq;
-      const bm = [0.78, 0.86, 0.97, 1.08, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
+      const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.S[1] = sideFrom(lo);
