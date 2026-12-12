@@ -65,7 +65,8 @@ const SYN_OF = {moench:[0], ritter:[0, 1], paladin:[0], bogen:[1], pike:[2], sch
 
 // ---------- Skillbäume: 3 Äste × (Stufe 1: 3 Ränge, Stufe 2: 2 Ränge, Meister: 1 Rang) ----------
 // Effekte: hp dmg rate speed armor ls crit skcd skpow regen siege heal = Anteil; range splash healr = Pixel; Flags = 1
-const SP = 6; // Skillpunkte pro Krieger (für alle gleich, damit es fair bleibt)
+const SP = 10; // höchstens 10 Skillpunkte pro Krieger
+function spFor(l) { return Math.max(0, Math.min(SP, Math.floor((l || 1) / 2))); } // 1 Punkt je 2 Stufen, alle erst auf Stufe 20
 const NODE_MAX = [3, 2, 1];
 const N = (n, e, d) => ({n, e, d});
 const TREES = {
@@ -122,7 +123,7 @@ const TREES = {
 };
 function trNew() { return [0, 0, 0, 0, 0, 0, 0, 0, 0]; }
 function trUsed(a) { let n = 0; for (const v of a) n += v; return n; }
-function trValid(a) {
+function trValid(a, max) {
   if (!Array.isArray(a) || a.length !== 9) return false;
   for (let b = 0; b < 3; b++) {
     const r = [a[b * 3], a[b * 3 + 1], a[b * 3 + 2]];
@@ -130,9 +131,9 @@ function trValid(a) {
     if (r[1] > 0 && r[0] < 1) return false;
     if (r[2] > 0 && r[0] + r[1] < 3) return false;
   }
-  return trUsed(a) <= SP;
+  return trUsed(a) <= (max === undefined ? SP : max);
 }
-function trCan(a, i) { const b = a.slice(); b[i]++; return trValid(b); }
+function trCan(a, i, max) { const b = a.slice(); b[i]++; return trValid(b, max); }
 function trMods(k, a) {
   const m = {};
   if (!TREES[k] || !trValid(a)) return m;
@@ -143,11 +144,11 @@ function trMods(k, a) {
   }
   return m;
 }
-function trRandom(rand) { // zufälliger, gültiger Baum für Bots
-  rand = rand || Math.random;
+function trRandom(rand, pts) { // zufälliger, gültiger Baum für Bots
+  rand = rand || Math.random; pts = pts === undefined ? SP : pts;
   const a = trNew(), b = (rand() * 3) | 0;
-  a[b * 3] = 2; a[b * 3 + 1] = 1; a[b * 3 + 2] = 1;
-  for (let i = 0; i < 20 && trUsed(a) < SP; i++) { const j = ((rand() * 3) | 0) * 3 + (rand() < 0.7 ? 0 : 1); if (trCan(a, j)) a[j]++; }
+  if (pts >= 4) { a[b * 3] = 2; a[b * 3 + 1] = 1; a[b * 3 + 2] = 1; }
+  for (let i = 0; i < 40 && trUsed(a) < pts; i++) { const j = ((rand() * 3) | 0) * 3 + (rand() < 0.6 ? 0 : 1); if (trCan(a, j, pts)) a[j]++; }
   return a;
 }
 
@@ -221,7 +222,7 @@ function makeBot(rp, rand) {
   while (deck.length < DECK) deck.push(pool.splice((rand() * pool.length) | 0, 1)[0]);
   if (!deck.some(k => UNITS[k].proj)) deck[7] = 'bogen';
   const tr = {}, skin = {};
-  for (const k of ORDER) tr[k] = trRandom(rand);
+  for (const k of ORDER) tr[k] = trRandom(rand, [2, 4, 5, 6, 8, 10][li]);
   for (const k of deck) if (rand() < 0.25 + li * 0.1) { const s = SKINS[(rand() * (li >= 3 ? 12 : 7)) | 0]; skin[k] = s.id; }
   const iq = Math.min(0.95, 0.12 + li * 0.15 + (brp - LEAGUES[li].min) / 4000);
   return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq};
@@ -272,7 +273,7 @@ function fixSave(s) {
   for (const k in o.vol) o.vol[k] = Math.max(0, Math.min(1, +o.vol[k] || 0));
   o.deck = cleanDeck(o.deck);
   if (!o.deck.length) { const un = ORDER.filter(k => UNITS[k].unlock <= o.max); o.deck = un.length > DECK ? un.slice(-DECK) : ORDER.slice(0, DECK); }
-  o.tr = defTr(); for (const k of ORDER) if (s && s.tr && trValid(s.tr[k])) o.tr[k] = s.tr[k].slice();
+  o.tr = defTr(); for (const k of ORDER) if (s && s.tr && trValid(s.tr[k], spFor(o.ul[k]))) o.tr[k] = s.tr[k].slice();
   o.sk = {}; o.skin = {};
   for (const k of ORDER) {
     const own = ((s && s.sk && s.sk[k]) || []).filter(id => SKIN_BY[id]);
@@ -313,7 +314,7 @@ function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   const n = (v, a, b) => Math.max(a, Math.min(b, Math.floor(+v) || a));
   const o = {v:VERSION, max:n(lo && lo.max, 1, MAXLV), up:{}, ul:{}, tr:{}};
   for (const k of UPG_KEYS) o.up[k] = n(lo && lo.up && lo.up[k], 0, UPG[k].max);
-  for (const k of ORDER) { o.ul[k] = n(lo && lo.ul && lo.ul[k], 1, UMAX); const t = lo && lo.tr && lo.tr[k]; o.tr[k] = trValid(t) ? t.slice() : trNew(); }
+  for (const k of ORDER) { o.ul[k] = n(lo && lo.ul && lo.ul[k], 1, UMAX); const t = lo && lo.tr && lo.tr[k]; o.tr[k] = trValid(t, spFor(o.ul[k])) ? t.slice() : trNew(); }
   o.deck = cleanDeck(lo && lo.deck, o.max);
   if (!o.deck.length) o.deck = ORDER.filter(k => UNITS[k].unlock <= o.max).slice(0, DECK);
   return o;
@@ -334,7 +335,7 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
   const s = sideFrom(Object.assign({}, lo, {deck:ORDER.filter(k => UNITS[k].unlock <= Math.max(lo.max, 2))}));
   const b = aiBoost(lvl);
   for (const k in s.mul) s.mul[k] *= b;
-  for (const k of ORDER) s.mod[k] = trMods(k, trRandom());
+  for (const k of ORDER) s.mod[k] = trMods(k, trRandom(undefined, spFor((lo.ul && lo.ul[k]) || 1)));
   s.hp = s.hpMax = Math.round(s.hpMax * b); s.income *= 1 + (b - 1) * 0.6; s.coins *= b; s.tdmg *= b;
   s.pm *= b; s.ai = true; s.iq = Math.min(0.8, 0.3 + lvl * 0.03); s.max = Math.max(lo.max, 2);
   s.vis = Math.min(5, s.vis + 1);
@@ -771,4 +772,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP};
+if (typeof module !== 'undefined') module.exports = {Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor};
