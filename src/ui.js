@@ -1460,7 +1460,7 @@ function p2pLobby(c) {
       .forEach((s, i) => small(c, s, W / 2, 262 + i * 28, '#5a3a22'));
   }
   if (NET.msg) small(c, NET.msg, FB && NET.uid && !NET.hosting && !NET.joining ? 610 : W / 2, 432, '#8f2114', 'center', FB && NET.uid ? 13 : 15);
-  else if (!(FB && NET.uid)) small(c, 'Im Duell sind beide gleich stark (Stufe 10, gleiche Burg). Den Modus unten wählt, wer einlädt. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
+  else if (!(FB && NET.uid)) small(c, 'Beide gleich stark. Den Modus unten wählt, wer einlädt. Sieg: 12 Kronen, Niederlage: 4.', W / 2, 432, '#5a3a22');
 }
 
 function sceneOnline(c) {
