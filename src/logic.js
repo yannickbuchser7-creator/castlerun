@@ -300,7 +300,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, dv:DUEL_V, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -311,11 +311,19 @@ function progressScore(s) {
   for (const k of ORDER) n += ((s.ul && s.ul[k]) || 1) * 100 + ((s.sk && s.sk[k] && s.sk[k].length) || 0) * 60;
   return n;
 }
-// Duell: alle Werte exakt gleich (Stufe 10, gleiche Burg, keine Skillbäume). Es entscheiden Deck und Spielweise.
-const DUEL_V = 2; // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
-function duelLo(lo) {
+// Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
+// ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
+const DUEL_V = 3;
+function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
+  a = trValid(a) ? a.slice() : trNew();
+  const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
+  for (const b of [0, 1, 2].sort((x, y) => sum(y) - sum(x) || x - y))
+    for (let i = 0; i < 3; i++) while (trUsed(a) < pts && trCan(a, b * 3 + i, pts)) a[b * 3 + i]++;
+  return a;
+} // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
+function duelLo(lo, tree) {
   const tr = {}, skin = {};
-  for (const k of ORDER) { tr[k] = trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
+  for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
   const d = cleanDeck(lo && lo.deck);
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return rankedLo(d, tr, skin);
@@ -375,15 +383,16 @@ class Battle {
       const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
-      this.S[1] = sideFrom(this.pvp ? duelLo(lo) : lo);
-      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
+      this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
+      this.S[1] = sideFrom(this.pvp ? duelLo(lo, this.dm) : lo);
+      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp, this.dm)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
     }
     for (const sd of [1, -1]) { const s = this.S[sd]; s.cool = {}; s.sk = {}; ORDER.forEach(k => { s.cool[k] = 0; s.sk[k] = 0; }); s.abil = 0; s.rain = -1; s.shake = 0; }
     this.abilMax = 28; this.cap = this.pvp || this.rk ? 30 : 45;
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
     this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
@@ -806,4 +815,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {Battle, duelLo, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};

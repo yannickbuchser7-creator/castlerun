@@ -354,7 +354,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, dv:DUEL_V, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -365,11 +365,19 @@ function progressScore(s) {
   for (const k of ORDER) n += ((s.ul && s.ul[k]) || 1) * 100 + ((s.sk && s.sk[k] && s.sk[k].length) || 0) * 60;
   return n;
 }
-// Duell: alle Werte exakt gleich (Stufe 10, gleiche Burg, keine Skillbäume). Es entscheiden Deck und Spielweise.
-const DUEL_V = 2; // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
-function duelLo(lo) {
+// Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
+// ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
+const DUEL_V = 3;
+function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
+  a = trValid(a) ? a.slice() : trNew();
+  const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
+  for (const b of [0, 1, 2].sort((x, y) => sum(y) - sum(x) || x - y))
+    for (let i = 0; i < 3; i++) while (trUsed(a) < pts && trCan(a, b * 3 + i, pts)) a[b * 3 + i]++;
+  return a;
+} // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
+function duelLo(lo, tree) {
   const tr = {}, skin = {};
-  for (const k of ORDER) { tr[k] = trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
+  for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
   const d = cleanDeck(lo && lo.deck);
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return rankedLo(d, tr, skin);
@@ -429,15 +437,16 @@ class Battle {
       const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
-      this.S[1] = sideFrom(this.pvp ? duelLo(lo) : lo);
-      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
+      this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
+      this.S[1] = sideFrom(this.pvp ? duelLo(lo, this.dm) : lo);
+      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp, this.dm)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
     }
     for (const sd of [1, -1]) { const s = this.S[sd]; s.cool = {}; s.sk = {}; ORDER.forEach(k => { s.cool[k] = 0; s.sk[k] = 0; }); s.abil = 0; s.rain = -1; s.shake = 0; }
     this.abilMax = 28; this.cap = this.pvp || this.rk ? 30 : 45;
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
     this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
@@ -2050,6 +2059,7 @@ async function startMatch(role, p) {
     NET.mr.presence({role, lo:loadout(save), st:null, cmd:[]}).catch(() => {});
   } catch (e) { netAbort('Verbindung fehlgeschlagen.'); }
 }
+function duelToast(dm, host) { toast = {s:'Duell ' + (dm ? 'mit' : 'ohne') + ' Skillbaum' + (host ? '' : ' (vom Gastgeber gewählt)') + '. Beide gleich stark.', t:3.5}; }
 function netAbort(msg) { netLeaveMatch(); NET.msg = msg; B = null; res = null; scene = 'online'; }
 function netLeaveMatch() {
   if (NET.mr) { NET.mr.leave().catch(() => {}); }
@@ -2078,11 +2088,11 @@ function sceneNetWait(c, dt) {
   if (o.presence.lo && o.presence.lo.v !== VERSION) { netAbort(shortName(NET.oppName) + ' spielt noch die alte CastleRun-Version. Für Duelle braucht ihr beide Version 2.'); return; }
   if (o.presence.lo && o.presence.lo.dv !== DUEL_V) { netAbort('Ihr habt verschiedene Duell-Regeln. Ladet beide die Seite neu und versucht es nochmal.'); return; }
   if (NET.role === 'h' && o.presence.lo) {
-    B = new Battle(30, save, {pvp:o.presence.lo}); B.sfx = sfx; res = null; endTimer = 0; scene = 'battle';
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!save.dtree}); B.sfx = sfx; duelToast(B.dm, true); res = null; endTimer = 0; scene = 'battle';
     B.lag = NET.mr && NET.mr.relay ? 0.8 : 0.2; NET.peKey = ''; // Startwert, wird mit jedem Befehl des Gastes nachgemessen
     NET.lastOpp = performance.now(); NET.push = 0;
   } else if (NET.role === 'g' && o.presence.lo && o.presence.st) {
-    B = new NetView(loadout(save), o.presence.lo); res = null; endTimer = 0; scene = 'battle';
+    B = new NetView(loadout(save), o.presence.lo); duelToast(B.dm, false); res = null; endTimer = 0; scene = 'battle';
     NET.lastSnap = performance.now(); B.apply(o.presence.st); NET.lastSt = o.presence.st; NET.rPt = +o.presence.st.pt || 0;
   }
 }
@@ -2128,12 +2138,13 @@ function netBattleTick(dt) {
 class NetView {
   constructor(myLo, oppLo) {
     this.pvp = true; this.L = 30; this.units = []; this.proj = []; this.fx = []; this.map = new Map(); this.seen = new Set();
-    const a = sideFrom(duelLo(myLo)), b = sideFrom(duelLo(oppLo));
+    this.dm = oppLo && oppLo.dm ? 1 : 0; // Modus wählt der Gastgeber
+    const a = sideFrom(duelLo(myLo, this.dm)), b = sideFrom(duelLo(oppLo, this.dm));
     this.S = {};
     this.S[1] = {vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
     this.S[-1] = {vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
     ORDER.forEach(k => { this.S[1].cool[k] = 0; this.S[1].sk[k] = 0; });
-    this.oppLo = duelLo(oppLo);
+    this.oppLo = duelLo(oppLo, this.dm);
     this.abilMax = 28; this.over = 0; this.n = 0; this.cap = 28; this.lastRn = 0; this.rawCoins = 0;
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
@@ -2320,7 +2331,7 @@ function p2pLobby(c) {
       .forEach((s, i) => small(c, s, W / 2, 262 + i * 28, '#5a3a22'));
   }
   if (NET.msg) small(c, NET.msg, FB && NET.uid && !NET.hosting && !NET.joining ? 610 : W / 2, 432, '#8f2114', 'center', FB && NET.uid ? 13 : 15);
-  else if (!(FB && NET.uid)) small(c, 'Beide spielen mit ihren eigenen Burg- und Kämpfer-Stufen. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
+  else if (!(FB && NET.uid)) small(c, 'Im Duell sind beide gleich stark (Stufe 10, gleiche Burg). Den Modus unten wählt, wer einlädt. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
 }
 
 function sceneOnline(c) {
@@ -2360,9 +2371,10 @@ function sceneOnline(c) {
       else button(c, 700, y + 6, 166, 38, 'Herausfordern', '#c0392b', () => challenge(p), {size:20});
     });
     if (NET.msg) small(c, NET.msg, FB && NET.uid && !NET.hosting && !NET.joining ? 610 : W / 2, 432, '#8f2114', 'center', FB && NET.uid ? 13 : 15);
-    else small(c, 'Beide spielen mit ihren eigenen Burg- und Kämpfer-Stufen. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
+    else small(c, 'Im Duell sind beide gleich stark: alle Krieger auf Stufe 10, gleiche Burg. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
   }
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => { NET.chal = null; NET.msg = ''; if (NET.p2p) p2pReset(); lobbyPresence(); go('title'); }, {size:24});
+  button(c, W / 2 - 150, 470, 300, 56, 'Duell ' + (save.dtree ? 'mit' : 'ohne') + ' Skillbaum', save.dtree ? '#7a4fb0' : '#5a7a3a', () => { save.dtree = save.dtree ? 0 : 1; store(); toast = {s:save.dtree ? 'Mit Skillbaum: beide haben 10 Punkte je Krieger, jeder wählt seine Äste.' : 'Ohne Skillbaum: jeder Krieger ist auf beiden Seiten exakt gleich stark.', t:3.5}; }, {size:20});
   button(c, W - 200, 470, 180, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
 }
 
@@ -2897,7 +2909,7 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe, ohne Skillbaum.', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 
