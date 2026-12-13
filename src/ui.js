@@ -1063,7 +1063,7 @@ function shopBurg(c) {
   });
   panel(c, 26, 340, 908, 112, '#e6d3a8');
   txt(c, 'Tipp', 60, 362, 22, '#5a3a22', 'left', '#e6d3a8');
-  small(c, 'Burg-Ausbau gilt für alle Kämpfe, auch im Online-Duell.', W / 2, 392, '#5a3a22');
+  small(c, 'Burg-Ausbau gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.', W / 2, 392, '#5a3a22');
   small(c, 'Jeden Krieger einzeln verbessern kannst du im Reiter «Kämpfer». Skillbäume, Skins und Deck: Menü «Krieger».', W / 2, 418, '#5a3a22');
 }
 function shopUnits(c) {
@@ -1180,7 +1180,7 @@ async function startMatch(role, p) {
   if (NET.match) return;
   NET.role = role; NET.oppPeer = p.peer; NET.oppName = peerName(p);
   NET.match = 'm-' + san(role === 'h' ? NET.myPeer : p.peer);
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
   lobbyPresence(); scene = 'netwait';
   try {
     NET.mr = await NET.room.join(NET.match);
@@ -1197,7 +1197,8 @@ function netEndMatch() { setTimeout(() => { if (NET.mr && (!B || res)) { NET.mr.
 function oppInMatch() { if (NET.p2p) return NET.mr && NET.mr.theirs ? {isMe:false, presence:NET.mr.theirs} : null; return NET.mpeers.find(p => !p.isMe && p.presence && p.presence.role === (NET.role === 'h' ? 'g' : 'h')); }
 NET.cmd = a => {
   NET.seq++; NET.cmds.push([NET.seq, a]); if (NET.cmds.length > 10) NET.cmds.shift();
-  if (NET.mr) NET.mr.presence({cmd:NET.cmds}).catch(() => {});
+  const pe = NET.role === 'g' && NET.rPt ? [NET.rPt, Math.round(performance.now() - NET.lastSnap)] : null; // für die Messung der Verzögerung beim Gastgeber
+  if (NET.mr) NET.mr.presence(pe ? {cmd:NET.cmds, pe} : {cmd:NET.cmds}).catch(() => {});
 };
 
 function sceneNetWait(c, dt) {
@@ -1213,12 +1214,14 @@ function sceneNetWait(c, dt) {
   const o = oppInMatch();
   if (!o) return;
   if (o.presence.lo && o.presence.lo.v !== VERSION) { netAbort(shortName(NET.oppName) + ' spielt noch die alte CastleRun-Version. Für Duelle braucht ihr beide Version 2.'); return; }
+  if (o.presence.lo && o.presence.lo.dv !== DUEL_V) { netAbort('Ihr habt verschiedene Duell-Regeln. Ladet beide die Seite neu und versucht es nochmal.'); return; }
   if (NET.role === 'h' && o.presence.lo) {
     B = new Battle(30, save, {pvp:o.presence.lo}); B.sfx = sfx; res = null; endTimer = 0; scene = 'battle';
+    B.lag = NET.mr && NET.mr.relay ? 0.8 : 0.2; NET.peKey = ''; // Startwert, wird mit jedem Befehl des Gastes nachgemessen
     NET.lastOpp = performance.now(); NET.push = 0;
   } else if (NET.role === 'g' && o.presence.lo && o.presence.st) {
     B = new NetView(loadout(save), o.presence.lo); res = null; endTimer = 0; scene = 'battle';
-    NET.lastSnap = performance.now(); B.apply(o.presence.st); NET.lastSt = o.presence.st;
+    NET.lastSnap = performance.now(); B.apply(o.presence.st); NET.lastSt = o.presence.st; NET.rPt = +o.presence.st.pt || 0;
   }
 }
 
@@ -1230,6 +1233,12 @@ function netBattleTick(dt) {
       for (const cm of o.presence.cmd) {
         if (!Array.isArray(cm) || typeof cm[0] !== 'number' || cm[0] <= NET.ack) continue;
         NET.ack = cm[0];
+        const pe = o.presence.pe; // Wie lange brauchte der Gast vom Sehen bis zur Ankunft seines Befehls?
+        if (Array.isArray(pe) && pe.join() !== NET.peKey) {
+          NET.peKey = pe.join();
+          const l = (now - (+pe[0] || 0) - (+pe[1] || 0)) / 1000 + (NET.mr.relay ? 0.45 : 0.12) / 2;
+          if (l >= 0 && l < 5) B.lag = Math.max(0.05, Math.min(1.5, B.lag * 0.7 + l * 0.3));
+        }
         const a = String(cm[1] || '');
         if (a === 'a') B.useAbil(-1);
         else if (a === 'ff') { if (!B.over) { B.S[-1].hp = 0; B.note = shortName(NET.oppName) + ' hat aufgegeben.'; } }
@@ -1237,16 +1246,19 @@ function netBattleTick(dt) {
         else if (a[0] === 's') { const k = ORDER[parseInt(a.slice(1), 10)]; if (k) B.useSkill(k, -1); }
       }
     }
-    if (!B.over && now - NET.lastOpp > 8000) { B.S[-1].hp = 0; B.note = shortName(NET.oppName) + ' hat das Duell verlassen.'; }
+    if (!B.over && now - NET.lastOpp > 8000) { // Abbruch: gewertet nach Burg-Leben, nicht automatisch für den Gastgeber
+      if (B.pc / B.pcMax > B.ec / B.ecMax) B.S[-1].hp = 0; else B.S[1].hp = 0;
+      B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.';
+    }
     if ((NET.push -= dt) <= 0 && NET.mr) {
       NET.push = NET.mr.relay ? 0.45 : 0.12;
-      const st = B.snapshot(); st.ak = NET.ack;
+      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now);
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
     }
   } else {
-    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; }
-    if (!B.over && now - NET.lastSnap > 8000) { B.over = -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren.'; }
+    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
+    if (!B.over && now - NET.lastSnap > 8000) { B.over = B.pc / B.pcMax > B.ec / B.ecMax ? 1 : -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.'; }
   }
 }
 
@@ -1254,12 +1266,12 @@ function netBattleTick(dt) {
 class NetView {
   constructor(myLo, oppLo) {
     this.pvp = true; this.L = 30; this.units = []; this.proj = []; this.fx = []; this.map = new Map(); this.seen = new Set();
-    const a = sideFrom(cleanLoadout(myLo)), b = sideFrom(cleanLoadout(oppLo));
+    const a = sideFrom(duelLo(myLo)), b = sideFrom(duelLo(oppLo));
     this.S = {};
     this.S[1] = {vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
     this.S[-1] = {vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
     ORDER.forEach(k => { this.S[1].cool[k] = 0; this.S[1].sk[k] = 0; });
-    this.oppLo = cleanLoadout(oppLo);
+    this.oppLo = duelLo(oppLo);
     this.abilMax = 28; this.over = 0; this.n = 0; this.cap = 28; this.lastRn = 0; this.rawCoins = 0;
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
@@ -1399,7 +1411,7 @@ function p2pJoin(code, relayTo) {
 function startMatchP2P(role, conn) {
   if (NET.match) return;
   NET.role = role; NET.match = 'p2p'; NET.hosting = false; NET.oppName = 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
   const R = {theirs:null, mine:{}, conn};
   conn.on('data', d => {
     if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return;
@@ -1898,7 +1910,7 @@ function startMatchRelay(role, code, otherUid) {
   if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} NET.peer = null; }
   NET.hosting = false; NET.joining = false;
   NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
   const R = {theirs:null, mine:{}, relay:true, dirty:true, alive:true, lastAt:0, busy:false};
   const tick = async () => {
     if (!R.alive) return;
@@ -2023,7 +2035,7 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug und Duelle: Deck, aufgefüllt mit freigeschalteten Kriegern', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 

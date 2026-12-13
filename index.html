@@ -354,7 +354,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -364,6 +364,22 @@ function progressScore(s) {
   for (const k of UPG_KEYS) n += ((s.up && s.up[k]) || 0) * 100;
   for (const k of ORDER) n += ((s.ul && s.ul[k]) || 1) * 100 + ((s.sk && s.sk[k] && s.sk[k].length) || 0) * 60;
   return n;
+}
+// Duell: alle Werte gleich, Fortschritt zählt nicht. Es entscheiden Deck, Skillbaum-Wahl und Spielweise.
+const DUEL_V = 1; // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
+function trFill(a, pts) { // fehlende Skillpunkte automatisch setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
+  a = trValid(a) ? a.slice() : trNew();
+  const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
+  for (const b of [0, 1, 2].sort((x, y) => sum(y) - sum(x) || x - y))
+    for (let i = 0; i < 3; i++) while (trUsed(a) < pts && trCan(a, b * 3 + i, pts)) a[b * 3 + i]++;
+  return a;
+}
+function duelLo(lo) {
+  const tr = {}, skin = {};
+  for (const k of ORDER) { tr[k] = trFill(lo && lo.tr && lo.tr[k], SP); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
+  const d = cleanDeck(lo && lo.deck);
+  for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
+  return rankedLo(d, tr, skin);
 }
 function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   const n = (v, a, b) => Math.max(a, Math.min(b, Math.floor(+v) || a));
@@ -420,16 +436,17 @@ class Battle {
       const bm = [0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1; E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
-      this.S[1] = sideFrom(lo);
-      this.S[-1] = this.pvp ? sideFrom(cleanLoadout(opts.pvp)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
+      this.S[1] = sideFrom(this.pvp ? duelLo(lo) : lo);
+      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
     }
     for (const sd of [1, -1]) { const s = this.S[sd]; s.cool = {}; s.sk = {}; ORDER.forEach(k => { s.cool[k] = 0; s.sk[k] = 0; }); s.abil = 0; s.rain = -1; s.shake = 0; }
     this.abilMax = 28; this.cap = this.pvp || this.rk ? 30 : 45;
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? cleanLoadout(opts.pvp) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp) : null; // für die Gegner-Ansicht
     this.sfx = null;
+    this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
   get ec() { return this.S[-1].hp; } get ecMax() { return this.S[-1].hpMax; }
@@ -443,18 +460,35 @@ class Battle {
   count(side) { let n = 0; for (const u of this.units) if (u.side === side) n++; return n; }
   costOf(k, sd) { return Math.round(UNITS[k].cost * (1 - ((this.S[sd || 1].mod[k] || {}).cost || 0))); }
   cdOf(k, sd) { return UNITS[k].cd * (1 - ((this.S[sd || 1].mod[k] || {}).cd || 0)); }
-  canBuy(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && this.unlocked(k, sd) && s.deck.includes(k) && s.coins >= this.costOf(k, sd) && s.cool[k] <= 0 && this.count(sd) < this.cap; }
+  canBuy(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && this.unlocked(k, sd) && s.deck.includes(k) && s.coins >= this.costOf(k, sd) && s.cool[k] <= 0 && this.count(sd) + this.queued(sd, 'k') < this.cap; }
+  later(sd) { return this.pvp && sd > 0 && this.lag > 0; }
+  queued(sd, a, k) { if (sd < 0) return 0; let n = 0; for (const q of this.hq) if (q.a === a && (!k || q.k === k)) n++; return n; }
   buy(k, sd) {
     sd = sd || 1;
     if (!this.canBuy(k, sd)) return false;
     const s = this.S[sd];
-    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.spawn(k, sd); this.snd('spawn');
-    if (s.mod[k].twin && Math.random() < 0.25 && this.count(sd) < this.cap) this.spawn(k, sd);
+    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.snd('spawn');
+    if (this.later(sd)) { this.hq.push({t:this.t + this.lag, a:'k', k, c:this.costOf(k, sd)}); return true; }
+    this.place(k, sd);
     return true;
   }
-  useAbil(sd) {
+  place(k, sd) {
+    const s = this.S[sd];
+    this.spawn(k, sd);
+    if (s.mod[k].twin && Math.random() < 0.25 && this.count(sd) < this.cap) this.spawn(k, sd);
+  }
+  runQueue() { // verzögerte Befehle des Gastgebers ausführen
+    while (this.hq.length && this.hq[0].t <= this.t) {
+      const q = this.hq.shift(), s = this.S[1];
+      if (q.a === 'k') { s.cool[q.k] = this.cdOf(q.k, 1); if (this.count(1) < this.cap) this.place(q.k, 1); else s.coins += q.c; }
+      else if (q.a === 's') { s.sk[q.k] = 0; this.useSkill(q.k, 1, true); }
+      else if (q.a === 'a') { s.abil = this.abilMax; this.useAbil(1, true); }
+    }
+  }
+  useAbil(sd, now) {
     sd = sd || 1; const s = this.S[sd];
     if (!this.abilOn(sd) || s.abil < this.abilMax || this.over) return false;
+    if (!now && this.later(sd)) { if (this.queued(sd, 'a')) return false; s.abil = 0; this.hq.push({t:this.t + this.lag, a:'a'}); return true; }
     s.abil = 0; s.rain = 0.55;
     for (let i = 0; i < 34; i++) this.addFx({k:'rain', x:sd > 0 ? 190 + Math.random() * 640 : 130 + Math.random() * 640, t:-Math.random() * 0.4, life:0.55, side:sd});
     this.addFx({k:'pow', x:480, y:190, s:'PFEILHAGEL!', t:0, life:1.3, big:1});
@@ -465,9 +499,10 @@ class Battle {
   mine(k, sd) { return this.units.filter(u => u.side === sd && u.k === k && u.hp > 0); }
   skillReady(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && s.deck.includes(k) && s.sk[k] <= 0 && this.units.some(u => u.side === sd && u.k === k && u.hp > 0); }
   skillCd(k, sd) { return SKILLS[k].cd * (1 - ((this.S[sd || 1].mod[k] || {}).skcd || 0)); }
-  useSkill(k, sd) {
+  useSkill(k, sd, now) {
     sd = sd || 1;
     if (!this.skillReady(k, sd)) return false;
+    if (!now && this.later(sd)) { if (this.queued(sd, 's', k)) return false; this.S[sd].sk[k] = this.skillCd(k, sd); this.hq.push({t:this.t + this.lag, a:'s', k}); return true; }
     const s = this.S[sd], m = s.mod[k] || {}, pw = 1 + (m.skpow || 0), own = this.mine(k, sd);
     s.sk[k] = this.skillCd(k, sd);
     const foes = () => this.units.filter(e => e.side !== sd && e.hp > 0);
@@ -740,6 +775,7 @@ class Battle {
     for (const sd of [1, -1]) if (this.S[sd].shake > 0) this.S[sd].shake -= dt;
     if (this.over) return;
     this.t += dt;
+    if (this.hq.length) this.runQueue();
     for (const sd of [1, -1]) {
       const s = this.S[sd];
       s.coins += s.income * dt;
@@ -777,8 +813,10 @@ class Battle {
     this.towers(dt);
     this.units = this.units.filter(u => u.hp > 0);
     this.proj = this.proj.filter(p => !p.done);
-    if (this.S[-1].hp <= 0) { this.over = 1; this.snd('win'); }
-    else if (this.S[1].hp <= 0) { this.over = -1; this.snd('lose'); }
+    const eDead = this.S[-1].hp <= 0, pDead = this.S[1].hp <= 0;
+    if (eDead && pDead && this.pvp) { this.over = Math.random() < 0.5 ? 1 : -1; this.snd(this.over > 0 ? 'win' : 'lose'); } // Duell: Gleichstand per Münzwurf, nicht automatisch für den Gastgeber
+    else if (eDead) { this.over = 1; this.snd('win'); }
+    else if (pDead) { this.over = -1; this.snd('lose'); }
   }
   stars() { const r = this.pc / this.pcMax; return r > 0.7 ? 3 : r > 0.35 ? 2 : 1; }
 
@@ -1894,7 +1932,7 @@ function shopBurg(c) {
   });
   panel(c, 26, 340, 908, 112, '#e6d3a8');
   txt(c, 'Tipp', 60, 362, 22, '#5a3a22', 'left', '#e6d3a8');
-  small(c, 'Burg-Ausbau gilt für alle Kämpfe, auch im Online-Duell.', W / 2, 392, '#5a3a22');
+  small(c, 'Burg-Ausbau gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.', W / 2, 392, '#5a3a22');
   small(c, 'Jeden Krieger einzeln verbessern kannst du im Reiter «Kämpfer». Skillbäume, Skins und Deck: Menü «Krieger».', W / 2, 418, '#5a3a22');
 }
 function shopUnits(c) {
@@ -2011,7 +2049,7 @@ async function startMatch(role, p) {
   if (NET.match) return;
   NET.role = role; NET.oppPeer = p.peer; NET.oppName = peerName(p);
   NET.match = 'm-' + san(role === 'h' ? NET.myPeer : p.peer);
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
   lobbyPresence(); scene = 'netwait';
   try {
     NET.mr = await NET.room.join(NET.match);
@@ -2028,7 +2066,8 @@ function netEndMatch() { setTimeout(() => { if (NET.mr && (!B || res)) { NET.mr.
 function oppInMatch() { if (NET.p2p) return NET.mr && NET.mr.theirs ? {isMe:false, presence:NET.mr.theirs} : null; return NET.mpeers.find(p => !p.isMe && p.presence && p.presence.role === (NET.role === 'h' ? 'g' : 'h')); }
 NET.cmd = a => {
   NET.seq++; NET.cmds.push([NET.seq, a]); if (NET.cmds.length > 10) NET.cmds.shift();
-  if (NET.mr) NET.mr.presence({cmd:NET.cmds}).catch(() => {});
+  const pe = NET.role === 'g' && NET.rPt ? [NET.rPt, Math.round(performance.now() - NET.lastSnap)] : null; // für die Messung der Verzögerung beim Gastgeber
+  if (NET.mr) NET.mr.presence(pe ? {cmd:NET.cmds, pe} : {cmd:NET.cmds}).catch(() => {});
 };
 
 function sceneNetWait(c, dt) {
@@ -2044,12 +2083,14 @@ function sceneNetWait(c, dt) {
   const o = oppInMatch();
   if (!o) return;
   if (o.presence.lo && o.presence.lo.v !== VERSION) { netAbort(shortName(NET.oppName) + ' spielt noch die alte CastleRun-Version. Für Duelle braucht ihr beide Version 2.'); return; }
+  if (o.presence.lo && o.presence.lo.dv !== DUEL_V) { netAbort('Ihr habt verschiedene Duell-Regeln. Ladet beide die Seite neu und versucht es nochmal.'); return; }
   if (NET.role === 'h' && o.presence.lo) {
     B = new Battle(30, save, {pvp:o.presence.lo}); B.sfx = sfx; res = null; endTimer = 0; scene = 'battle';
+    B.lag = NET.mr && NET.mr.relay ? 0.8 : 0.2; NET.peKey = ''; // Startwert, wird mit jedem Befehl des Gastes nachgemessen
     NET.lastOpp = performance.now(); NET.push = 0;
   } else if (NET.role === 'g' && o.presence.lo && o.presence.st) {
     B = new NetView(loadout(save), o.presence.lo); res = null; endTimer = 0; scene = 'battle';
-    NET.lastSnap = performance.now(); B.apply(o.presence.st); NET.lastSt = o.presence.st;
+    NET.lastSnap = performance.now(); B.apply(o.presence.st); NET.lastSt = o.presence.st; NET.rPt = +o.presence.st.pt || 0;
   }
 }
 
@@ -2061,6 +2102,12 @@ function netBattleTick(dt) {
       for (const cm of o.presence.cmd) {
         if (!Array.isArray(cm) || typeof cm[0] !== 'number' || cm[0] <= NET.ack) continue;
         NET.ack = cm[0];
+        const pe = o.presence.pe; // Wie lange brauchte der Gast vom Sehen bis zur Ankunft seines Befehls?
+        if (Array.isArray(pe) && pe.join() !== NET.peKey) {
+          NET.peKey = pe.join();
+          const l = (now - (+pe[0] || 0) - (+pe[1] || 0)) / 1000 + (NET.mr.relay ? 0.45 : 0.12) / 2;
+          if (l >= 0 && l < 5) B.lag = Math.max(0.05, Math.min(1.5, B.lag * 0.7 + l * 0.3));
+        }
         const a = String(cm[1] || '');
         if (a === 'a') B.useAbil(-1);
         else if (a === 'ff') { if (!B.over) { B.S[-1].hp = 0; B.note = shortName(NET.oppName) + ' hat aufgegeben.'; } }
@@ -2068,16 +2115,19 @@ function netBattleTick(dt) {
         else if (a[0] === 's') { const k = ORDER[parseInt(a.slice(1), 10)]; if (k) B.useSkill(k, -1); }
       }
     }
-    if (!B.over && now - NET.lastOpp > 8000) { B.S[-1].hp = 0; B.note = shortName(NET.oppName) + ' hat das Duell verlassen.'; }
+    if (!B.over && now - NET.lastOpp > 8000) { // Abbruch: gewertet nach Burg-Leben, nicht automatisch für den Gastgeber
+      if (B.pc / B.pcMax > B.ec / B.ecMax) B.S[-1].hp = 0; else B.S[1].hp = 0;
+      B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.';
+    }
     if ((NET.push -= dt) <= 0 && NET.mr) {
       NET.push = NET.mr.relay ? 0.45 : 0.12;
-      const st = B.snapshot(); st.ak = NET.ack;
+      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now);
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
     }
   } else {
-    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; }
-    if (!B.over && now - NET.lastSnap > 8000) { B.over = -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren.'; }
+    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
+    if (!B.over && now - NET.lastSnap > 8000) { B.over = B.pc / B.pcMax > B.ec / B.ecMax ? 1 : -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.'; }
   }
 }
 
@@ -2085,12 +2135,12 @@ function netBattleTick(dt) {
 class NetView {
   constructor(myLo, oppLo) {
     this.pvp = true; this.L = 30; this.units = []; this.proj = []; this.fx = []; this.map = new Map(); this.seen = new Set();
-    const a = sideFrom(cleanLoadout(myLo)), b = sideFrom(cleanLoadout(oppLo));
+    const a = sideFrom(duelLo(myLo)), b = sideFrom(duelLo(oppLo));
     this.S = {};
     this.S[1] = {vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
     this.S[-1] = {vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
     ORDER.forEach(k => { this.S[1].cool[k] = 0; this.S[1].sk[k] = 0; });
-    this.oppLo = cleanLoadout(oppLo);
+    this.oppLo = duelLo(oppLo);
     this.abilMax = 28; this.over = 0; this.n = 0; this.cap = 28; this.lastRn = 0; this.rawCoins = 0;
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
@@ -2230,7 +2280,7 @@ function p2pJoin(code, relayTo) {
 function startMatchP2P(role, conn) {
   if (NET.match) return;
   NET.role = role; NET.match = 'p2p'; NET.hosting = false; NET.oppName = 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
   const R = {theirs:null, mine:{}, conn};
   conn.on('data', d => {
     if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return;
@@ -2729,7 +2779,7 @@ function startMatchRelay(role, code, otherUid) {
   if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} NET.peer = null; }
   NET.hosting = false; NET.joining = false;
   NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
   const R = {theirs:null, mine:{}, relay:true, dirty:true, alive:true, lastAt:0, busy:false};
   const tick = async () => {
     if (!R.alive) return;
@@ -2854,7 +2904,7 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug und Duelle: Deck, aufgefüllt mit freigeschalteten Kriegern', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 
