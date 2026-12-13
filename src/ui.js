@@ -887,7 +887,7 @@ function sceneBattle(c, dt) {
       c.restore();
       rr(c, x + 8, y + h - 24, w - 16, 20, 10); P(c, '#5a3a22', 2);
       coin(c, x + 22, y + h - 14, 7); txt(c, String(cost), x + 34, y + h - 13, 18, b.coins >= cost ? '#ffe14d' : '#ff8a70', 'left');
-      const lv = b.rk ? 10 : save.ul[k] || 1;
+      const lv = b.rk || b.pvp ? 10 : save.ul[k] || 1;
       if (lv > 1) { circ(c, x + w - 14, y + 14, 11); P(c, '#2f7de1', 2.5); txt(c, String(lv), x + w - 14, y + 15, 15, '#fff'); }
       if (b.cool[k] > 0) { const r = b.cool[k] / d.cd; rr(c, x + 3, y + 3, w - 6, (h - 6) * Math.min(1, r), 10); c.fillStyle = 'rgba(30,20,10,.5)'; c.fill(); }
       if (!ok) { rr(c, x + 3, y + 3, w - 6, h - 30, 10); c.fillStyle = 'rgba(60,40,20,.25)'; c.fill(); }
@@ -2035,7 +2035,7 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe, ohne Skillbaum.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 

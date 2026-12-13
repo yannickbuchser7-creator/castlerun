@@ -311,18 +311,11 @@ function progressScore(s) {
   for (const k of ORDER) n += ((s.ul && s.ul[k]) || 1) * 100 + ((s.sk && s.sk[k] && s.sk[k].length) || 0) * 60;
   return n;
 }
-// Duell: alle Werte gleich, Fortschritt zählt nicht. Es entscheiden Deck, Skillbaum-Wahl und Spielweise.
-const DUEL_V = 1; // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
-function trFill(a, pts) { // fehlende Skillpunkte automatisch setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
-  a = trValid(a) ? a.slice() : trNew();
-  const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
-  for (const b of [0, 1, 2].sort((x, y) => sum(y) - sum(x) || x - y))
-    for (let i = 0; i < 3; i++) while (trUsed(a) < pts && trCan(a, b * 3 + i, pts)) a[b * 3 + i]++;
-  return a;
-}
+// Duell: alle Werte exakt gleich (Stufe 10, gleiche Burg, keine Skillbäume). Es entscheiden Deck und Spielweise.
+const DUEL_V = 2; // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
 function duelLo(lo) {
   const tr = {}, skin = {};
-  for (const k of ORDER) { tr[k] = trFill(lo && lo.tr && lo.tr[k], SP); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
+  for (const k of ORDER) { tr[k] = trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
   const d = cleanDeck(lo && lo.deck);
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return rankedLo(d, tr, skin);
@@ -813,4 +806,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {Battle, duelLo, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
