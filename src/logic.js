@@ -300,7 +300,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -310,6 +310,23 @@ function progressScore(s) {
   for (const k of UPG_KEYS) n += ((s.up && s.up[k]) || 0) * 100;
   for (const k of ORDER) n += ((s.ul && s.ul[k]) || 1) * 100 + ((s.sk && s.sk[k] && s.sk[k].length) || 0) * 60;
   return n;
+}
+// Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
+// ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
+const DUEL_V = 3;
+function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
+  a = trValid(a) ? a.slice() : trNew();
+  const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
+  for (const b of [0, 1, 2].sort((x, y) => sum(y) - sum(x) || x - y))
+    for (let i = 0; i < 3; i++) while (trUsed(a) < pts && trCan(a, b * 3 + i, pts)) a[b * 3 + i]++;
+  return a;
+} // Duell-Regeln; beide Spieler brauchen dieselbe Fassung
+function duelLo(lo, tree) {
+  const tr = {}, skin = {};
+  for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
+  const d = cleanDeck(lo && lo.deck);
+  for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
+  return rankedLo(d, tr, skin);
 }
 function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   const n = (v, a, b) => Math.max(a, Math.min(b, Math.floor(+v) || a));
@@ -366,16 +383,18 @@ class Battle {
       const bm = ([0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
-      this.S[1] = sideFrom(lo);
-      this.S[-1] = this.pvp ? sideFrom(cleanLoadout(opts.pvp)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
+      this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
+      this.S[1] = sideFrom(this.pvp ? duelLo(lo, this.dm) : lo);
+      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp, this.dm)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
     }
     for (const sd of [1, -1]) { const s = this.S[sd]; s.cool = {}; s.sk = {}; ORDER.forEach(k => { s.cool[k] = 0; s.sk[k] = 0; }); s.abil = 0; s.rain = -1; s.shake = 0; }
     this.abilMax = 28; this.cap = this.pvp || this.rk ? 30 : 45;
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? cleanLoadout(opts.pvp) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
+    this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
   get pc() { return this.S[1].hp; } get pcMax() { return this.S[1].hpMax; }
   get ec() { return this.S[-1].hp; } get ecMax() { return this.S[-1].hpMax; }
@@ -389,18 +408,35 @@ class Battle {
   count(side) { let n = 0; for (const u of this.units) if (u.side === side) n++; return n; }
   costOf(k, sd) { return Math.round(UNITS[k].cost * (1 - ((this.S[sd || 1].mod[k] || {}).cost || 0))); }
   cdOf(k, sd) { return UNITS[k].cd * (1 - ((this.S[sd || 1].mod[k] || {}).cd || 0)); }
-  canBuy(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && this.unlocked(k, sd) && s.deck.includes(k) && s.coins >= this.costOf(k, sd) && s.cool[k] <= 0 && this.count(sd) < this.cap; }
+  canBuy(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && this.unlocked(k, sd) && s.deck.includes(k) && s.coins >= this.costOf(k, sd) && s.cool[k] <= 0 && this.count(sd) + this.queued(sd, 'k') < this.cap; }
+  later(sd) { return this.pvp && sd > 0 && this.lag > 0; }
+  queued(sd, a, k) { if (sd < 0) return 0; let n = 0; for (const q of this.hq) if (q.a === a && (!k || q.k === k)) n++; return n; }
   buy(k, sd) {
     sd = sd || 1;
     if (!this.canBuy(k, sd)) return false;
     const s = this.S[sd];
-    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.spawn(k, sd); this.snd('spawn');
-    if (s.mod[k].twin && Math.random() < 0.25 && this.count(sd) < this.cap) this.spawn(k, sd);
+    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.snd('spawn');
+    if (this.later(sd)) { this.hq.push({t:this.t + this.lag, a:'k', k, c:this.costOf(k, sd)}); return true; }
+    this.place(k, sd);
     return true;
   }
-  useAbil(sd) {
+  place(k, sd) {
+    const s = this.S[sd];
+    this.spawn(k, sd);
+    if (s.mod[k].twin && Math.random() < 0.25 && this.count(sd) < this.cap) this.spawn(k, sd);
+  }
+  runQueue() { // verzögerte Befehle des Gastgebers ausführen
+    while (this.hq.length && this.hq[0].t <= this.t) {
+      const q = this.hq.shift(), s = this.S[1];
+      if (q.a === 'k') { s.cool[q.k] = this.cdOf(q.k, 1); if (this.count(1) < this.cap) this.place(q.k, 1); else s.coins += q.c; }
+      else if (q.a === 's') { s.sk[q.k] = 0; this.useSkill(q.k, 1, true); }
+      else if (q.a === 'a') { s.abil = this.abilMax; this.useAbil(1, true); }
+    }
+  }
+  useAbil(sd, now) {
     sd = sd || 1; const s = this.S[sd];
     if (!this.abilOn(sd) || s.abil < this.abilMax || this.over) return false;
+    if (!now && this.later(sd)) { if (this.queued(sd, 'a')) return false; s.abil = 0; this.hq.push({t:this.t + this.lag, a:'a'}); return true; }
     s.abil = 0; s.rain = 0.55;
     for (let i = 0; i < 34; i++) this.addFx({k:'rain', x:sd > 0 ? 190 + Math.random() * 640 : 130 + Math.random() * 640, t:-Math.random() * 0.4, life:0.55, side:sd});
     this.addFx({k:'pow', x:480, y:190, s:'PFEILHAGEL!', t:0, life:1.3, big:1});
@@ -411,9 +447,10 @@ class Battle {
   mine(k, sd) { return this.units.filter(u => u.side === sd && u.k === k && u.hp > 0); }
   skillReady(k, sd) { sd = sd || 1; const s = this.S[sd]; return !this.over && s.deck.includes(k) && s.sk[k] <= 0 && this.units.some(u => u.side === sd && u.k === k && u.hp > 0); }
   skillCd(k, sd) { return SKILLS[k].cd * (1 - ((this.S[sd || 1].mod[k] || {}).skcd || 0)); }
-  useSkill(k, sd) {
+  useSkill(k, sd, now) {
     sd = sd || 1;
     if (!this.skillReady(k, sd)) return false;
+    if (!now && this.later(sd)) { if (this.queued(sd, 's', k)) return false; this.S[sd].sk[k] = this.skillCd(k, sd); this.hq.push({t:this.t + this.lag, a:'s', k}); return true; }
     const s = this.S[sd], m = s.mod[k] || {}, pw = 1 + (m.skpow || 0), own = this.mine(k, sd);
     s.sk[k] = this.skillCd(k, sd);
     const foes = () => this.units.filter(e => e.side !== sd && e.hp > 0);
@@ -686,6 +723,7 @@ class Battle {
     for (const sd of [1, -1]) if (this.S[sd].shake > 0) this.S[sd].shake -= dt;
     if (this.over) return;
     this.t += dt;
+    if (this.hq.length) this.runQueue();
     for (const sd of [1, -1]) {
       const s = this.S[sd];
       s.coins += s.income * dt;
@@ -723,8 +761,10 @@ class Battle {
     this.towers(dt);
     this.units = this.units.filter(u => u.hp > 0);
     this.proj = this.proj.filter(p => !p.done);
-    if (this.S[-1].hp <= 0) { this.over = 1; this.snd('win'); }
-    else if (this.S[1].hp <= 0) { this.over = -1; this.snd('lose'); }
+    const eDead = this.S[-1].hp <= 0, pDead = this.S[1].hp <= 0;
+    if (eDead && pDead && this.pvp) { this.over = Math.random() < 0.5 ? 1 : -1; this.snd(this.over > 0 ? 'win' : 'lose'); } // Duell: Gleichstand per Münzwurf, nicht automatisch für den Gastgeber
+    else if (eDead) { this.over = 1; this.snd('win'); }
+    else if (pDead) { this.over = -1; this.snd('lose'); }
   }
   stars() { const r = this.pc / this.pcMax; return r > 0.7 ? 3 : r > 0.35 ? 2 : 1; }
 
@@ -779,4 +819,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
