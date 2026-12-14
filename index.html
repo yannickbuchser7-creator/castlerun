@@ -2281,10 +2281,10 @@ function sceneMap(c) {
 }
 
 const UPG_INFO = {
-  mauer:   {d:'Mehr Leben für die Burg', v:l => Math.round(800 * (1 + 0.2 * l)) + ' LP'},
-  schatz:  {d:'Mehr Münzen pro Kampf', v:l => (40 + 15 * l) + ' Start · ' + (5 + 0.6 * l).toFixed(1) + '/s'},
-  kaserne: {d:'Alle Kämpfer stärker', v:l => 'Kraft ' + Math.round((1 + 0.07 * l) * 100) + ' %'},
-  turm:    {d:'Schützen auf der Burg', v:l => l ? 'Schaden ' + Math.round(9 * (1 + 0.35 * l)) : 'nicht gebaut'}
+  mauer:   {d:'Mehr Leben für deine Burg', st:[['Burg-Leben', l => String(Math.round(800 * (1 + 0.2 * l)))]]},
+  schatz:  {d:'Mehr Münzen in jedem Kampf', st:[['Startmünzen', l => String(40 + 15 * l)], ['Münzen pro Sek.', l => (5 + 0.6 * l).toFixed(1)]]},
+  kaserne: {d:'Alle Kämpfer werden stärker', st:[['Kampfkraft', l => Math.round((1 + 0.07 * l) * 100) + ' %']]},
+  turm:    {d:'Schützen schiessen von der Burg', st:[['Pfeilschaden', l => l ? String(Math.round(9 * (1 + 0.35 * l))) : '–']]}
 };
 function upgIcon(c, k, x, y) {
   c.save(); c.translate(x, y);
@@ -2295,57 +2295,114 @@ function upgIcon(c, k, x, y) {
   c.restore();
 }
 let shopTab = 'burg';
+// Fortschrittsbalken für Stufen (Text liegt im Balken)
+function lvBar(c, x, y, w, h, l, mx, col) {
+  rr(c, x, y, w, h, h / 2); P(c, '#4a3322', 2.5);
+  const f = Math.max(0, Math.min(1, l / mx));
+  if (f > 0) { rr(c, x + 2, y + 2, Math.max(h - 4, (w - 4) * f), h - 4, (h - 4) / 2); c.fillStyle = col; c.fill(); }
+  txt(c, l >= mx ? 'Stufe ' + l + ' · Max' : 'Stufe ' + l + ' / ' + mx, x + w / 2, y + h / 2 + 1, h - 3, '#fff');
+}
+function arrowR(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  poly(c, [-7, -3, 1, -3, 1, -8, 9, 0, 1, 8, 1, 3, -7, 3]); P(c, '#3f8a30', 2.5); c.restore();
+}
+function heartIco(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.beginPath(); c.moveTo(0, 6);
+  c.bezierCurveTo(-10, -1, -7, -9, 0, -4); c.bezierCurveTo(7, -9, 10, -1, 0, 6); P(c, '#d33b2c', 2); c.restore();
+}
+function swordIco(c, x, y, s) { c.save(); c.translate(x, y + 7 * s); c.rotate(0.6); c.scale(s * 0.9, s * 0.9); sword(16)(c); c.restore(); }
+// Kaufen-Knopf mit Krone und Preis; zeigt «Max» oder fehlende Kronen
+function buyBtn(c, x, y, w, h, mx, cost, fn, sz, id) {
+  sz = sz || 22;
+  if (mx) { rr(c, x, y + 4, w, h, 14); c.fillStyle = OL; c.fill(); rr(c, x, y, w, h, 14); P(c, '#b8860b', 3.5); star(c, x + w / 2 - 34, y + h / 2, 10, '#ffe14d'); txt(c, 'Max', x + w / 2 + 8, y + h / 2 + 1, sz, '#fff'); return; }
+  const can = save.kronen >= cost, dy = button(c, x, y, w, h, '', '#3f8a30', fn, {off:!can, id});
+  c.font = sz + 'px ' + FONT; const lab = w >= 150 ? 'Ausbauen' : 'Stufe +1', tw = c.measureText(lab).width, nw = c.measureText(String(cost)).width;
+  const tot = tw + 14 + 22 + 4 + nw, x0 = x + (w - tot) / 2, cy = y + h / 2 + dy + 1;
+  txt(c, lab, x0, cy, sz, '#fff', 'left');
+  crown(c, x0 + tw + 14 + 11, cy - 1, 0.85);
+  txt(c, String(cost), x0 + tw + 14 + 26, cy, sz, can ? '#fff' : '#ffb3a8', 'left');
+}
+function shopHint(c, s) {
+  rr(c, 186, 476, W - 386, 44, 12); c.fillStyle = 'rgba(42,26,18,.75)'; c.fill();
+  small(c, s, W / 2, 498, '#e6d3a8', 'center', 13);
+}
 function sceneShop(c) {
   drawSky(c, T);
-  c.fillStyle = 'rgba(42,26,18,.35)'; FULL(c);
+  c.fillStyle = 'rgba(18,13,34,.55)'; FULL(c);
   txt(c, 'Ausbauen', W / 2, 36, 44, '#ffe14d');
   kronenBadge(c, W - 166, 14);
-  button(c, 66, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'burg'; }, {size:24});
-  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'unit'; }, {size:24, id:'tab_unit'});
+  button(c, 66, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#5a4636', () => { shopTab = 'burg'; }, {size:24});
+  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#5a4636', () => { shopTab = 'unit'; }, {size:24, id:'tab_unit'});
   if (shopTab === 'burg') shopBurg(c); else shopUnits(c);
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24, id:'shop_back'});
   button(c, W - 200, 470, 180, 56, 'Zum Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:24});
 }
 function shopBurg(c) {
   UPG_KEYS.forEach((k, i) => {
-    const x = 26 + i * 232, y = 74, w = 212, h = 250, l = save.up[k], mx = l >= UPG[k].max, cost = upgCost(k, l);
+    const x = 26 + i * 232, y = 70, w = 212, h = 390, l = save.up[k], mx = l >= UPG[k].max, cost = upgCost(k, l), I = UPG_INFO[k];
     panel(c, x, y, w, h);
-    upgIcon(c, k, x + w / 2, y + 52);
-    txt(c, UPG[k].name, x + w / 2, y + 104, 28, '#5a3a22', 'center', '#e6d3a8');
-    txt(c, 'Stufe ' + l + ' / ' + UPG[k].max, x + w / 2, y + 130, 19, '#8a6a4a', 'center', '#e6d3a8');
-    small(c, UPG_INFO[k].d, x + w / 2, y + 152, '#5a3a22');
-    txt(c, UPG_INFO[k].v(l), x + w / 2, y + 174, 17, '#2f7de1', 'center', '#e6d3a8');
-    if (!mx) txt(c, '→ ' + UPG_INFO[k].v(l + 1), x + w / 2, y + 194, 17, '#3f8a30', 'center', '#e6d3a8');
-    const can = !mx && save.kronen >= cost;
-    button(c, x + 26, y + 206, w - 52, 38, mx ? 'Max' : '', '#3f8a30', () => { save.kronen -= cost; save.up[k]++; store(); sfx('buy'); }, {off:!can, size:22});
-    if (!mx) { crown(c, x + w / 2 - 22, y + 226, 0.9); txt(c, String(cost), x + w / 2 - 6, y + 226, 22, '#fff', 'left'); }
+    // Kopf: Name auf dunklem Band, Symbol im Medaillon
+    rr(c, x + 10, y + 10, w - 20, 34, 10); P(c, '#5a3a22', 2.5);
+    txt(c, UPG[k].name, x + w / 2, y + 28, 24, '#ffe14d');
+    circ(c, x + w / 2, y + 92, 42); P(c, '#3a2a3e', 3);
+    c.save(); circ(c, x + w / 2, y + 92, 40); c.clip(); upgIcon(c, k, x + w / 2, y + 86); c.restore();
+    small(c, I.d, x + w / 2, y + 150, '#5a3a22', 'center', 13);
+    lvBar(c, x + 16, y + 166, w - 32, 22, l, UPG[k].max, '#2f7de1');
+    // Wirkung: jetzt → nächste Stufe
+    const bx = x + 12, by = y + 200, bw = w - 24, bh = 112;
+    rr(c, bx, by, bw, bh, 12); c.fillStyle = 'rgba(90,58,34,.14)'; c.fill();
+    const cx = mx ? bx + bw / 2 : bx + bw * 0.25;
+    small(c, mx ? 'ENDSTUFE ERREICHT' : 'JETZT', cx, by + 14, '#8a6a4a', 'center', 11);
+    small(c, mx ? '' : 'DANACH', bx + bw * 0.75, by + 14, '#3f8a30', 'center', 11);
+    const rows = I.st, rh = rows.length > 1 ? 50 : 70;
+    rows.forEach(([lab, v], j) => {
+      const ry = by + 28 + j * rh + (rows.length > 1 ? 0 : 6);
+      small(c, lab, bx + bw / 2, ry + 6, '#5a3a22', 'center', 13);
+      txt(c, v(l), cx, ry + 28, 22, '#fff', 'center', OL);
+      if (!mx) { arrowR(c, bx + bw / 2, ry + 28, 1.3); txt(c, v(l + 1), bx + bw * 0.75, ry + 28, 22, '#8ff07a', 'center', OL); }
+    });
+    buyBtn(c, x + 14, y + 334, w - 28, 44, mx, cost, () => { save.kronen -= cost; save.up[k]++; store(); sfx('buy'); });
+    if (!mx && save.kronen < cost) small(c, 'Noch ' + (cost - save.kronen) + ' Kronen nötig', x + w / 2, y + 323, '#8f2114', 'center', 11);
   });
-  panel(c, 26, 340, 908, 112, '#e6d3a8');
-  txt(c, 'Tipp', 60, 362, 22, '#5a3a22', 'left', '#e6d3a8');
-  small(c, 'Burg-Ausbau gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.', W / 2, 392, '#5a3a22');
-  small(c, 'Jeden Krieger einzeln verbessern kannst du im Reiter «Kämpfer». Skillbäume, Skins und Deck: Menü «Krieger».', W / 2, 418, '#5a3a22');
+  shopHint(c, 'Gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.');
 }
 function shopUnits(c) {
   const pm = 1 + 0.07 * save.up.kaserne;
   ORDER.forEach((k, i) => {
-    const x = 14 + (i % 5) * 188, y = 70 + ((i / 5) | 0) * 196, w = 178, h = 184, d = UNITS[k];
+    const x = 14 + (i % 5) * 188, y = 66 + ((i / 5) | 0) * 202, w = 178, h = 192, d = UNITS[k];
     const un = d.unlock <= save.max, l = save.ul[k] || 1, mx = l >= UMAX, cost = unitCost(k, l);
-    panel(c, x, y, w, h);
+    panel(c, x, y, w, h, un ? '#d9c294' : '#a8977a');
+    rr(c, x + 8, y + 8, w - 16, 28, 9); P(c, un ? '#5a3a22' : '#5c5046', 2.5);
+    txt(c, d.name, x + w / 2, y + 23, d.name.length > 12 ? 17 : 21, un ? '#ffe14d' : '#c9bca4');
     const big = k === 'ritter' || k === 'drache' || k === 'katapult';
-    if (!un) c.globalAlpha = 0.35;
-    drawUnit(c, {k, side:1, x:0, y:0, anim:un ? T : 0, walk:un, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 34, y + 112, big ? 0.5 : 0.75);
-    c.globalAlpha = 1;
-    txt(c, d.name, x + w / 2, y + 22, d.name.length > 12 ? 18 : 22, '#5a3a22', 'center', '#e6d3a8');
-    if (!un) { txt(c, 'ab Level ' + d.unlock, x + 114, y + 100, 18, '#8a6a4a', 'center', '#e6d3a8'); return; }
-    txt(c, 'Stufe ' + l + ' / ' + UMAX, x + 116, y + 46, 17, '#8a6a4a', 'center', '#e6d3a8');
-    small(c, spFor(l) + ' Skillpunkte' + (!mx && spFor(l + 1) > spFor(l) ? ' (+1)' : ''), x + 116, y + 62, '#7a2fb0', 'center', 11);
+    if (!un) {
+      c.globalAlpha = 0.3;
+      drawUnit(c, {k, side:1, x:0, y:0, anim:0, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + w / 2 - 6, y + 130, big ? 0.6 : 0.95);
+      c.globalAlpha = 1;
+      // Schloss
+      c.beginPath(); c.arc(x + w / 2, y + 86, 11, Math.PI, 0); c.lineWidth = 6; c.strokeStyle = OL; c.stroke();
+      c.beginPath(); c.arc(x + w / 2, y + 86, 11, Math.PI, 0); c.lineWidth = 3; c.strokeStyle = '#b8ab98'; c.stroke();
+      rr(c, x + w / 2 - 18, y + 84, 36, 28, 6); P(c, '#d4a42a', 3); circ(c, x + w / 2, y + 96, 4); c.fillStyle = OL; c.fill();
+      txt(c, 'ab Level ' + d.unlock, x + w / 2, y + 164, 20, '#fff');
+      return;
+    }
+    lvBar(c, x + 10, y + 42, w - 20, 18, l, UMAX, '#2f7de1');
+    rr(c, x + 8, y + 66, 64, 72, 10); c.fillStyle = 'rgba(58,42,62,.25)'; c.fill();
+    drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:true, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 36, y + 128, big ? 0.5 : 0.72);
     const hp = v => Math.round(d.hp * pm * unitMul(v)), dm = v => Math.round(d.dmg * pm * unitMul(v));
-    small(c, 'Leben ' + hp(l) + (mx ? '' : '→' + hp(l + 1)), x + 116, y + 78, '#5a3a22', 'center', 12);
-    small(c, 'Schaden ' + dm(l) + (mx ? '' : '→' + dm(l + 1)), x + 116, y + 100, '#5a3a22', 'center', 12);
-    const can = !mx && save.kronen >= cost;
-    button(c, x + 70, y + 126, 96, 40, mx ? 'Max' : '', '#3f8a30', () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, {off:!can, size:22, id:'up_' + k});
-    if (!mx) { crown(c, x + 98, y + 146, 0.8); txt(c, String(cost), x + 112, y + 147, 21, '#fff', 'left'); }
+    const stat = (ico, a, b, ry) => {
+      ico(c, x + 86, ry, 1);
+      txt(c, String(a), x + 98, ry + 1, 18, '#fff', 'left');
+      if (!mx) { c.font = '18px ' + FONT; const aw = c.measureText(String(a)).width; arrowR(c, x + 110 + aw, ry + 1, 0.75); txt(c, String(b), x + 119 + aw, ry + 1, 18, '#8ff07a', 'left'); }
+    };
+    stat(heartIco, hp(l), hp(l + 1), y + 80);
+    stat(swordIco, dm(l), dm(l + 1), y + 104);
+    const sp = spFor(l), sp1 = !mx && spFor(l + 1) > sp;
+    rr(c, x + 78, y + 118, w - 86, 18, 9); c.fillStyle = sp1 ? '#7a2fb0' : 'rgba(122,47,176,.35)'; c.fill();
+    small(c, sp + ' Skillpunkte' + (sp1 ? ' › ' + (sp + 1) : ''), x + 78 + (w - 86) / 2, y + 128, '#fff', 'center', 11);
+    buyBtn(c, x + 10, y + 144, w - 20, 38, mx, cost, () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, 19, 'up_' + k);
   });
+  shopHint(c, 'Kaserne-Bonus (+' + Math.round(save.up.kaserne * 7) + ' %) ist eingerechnet. Skills, Skins und Deck: Menü «Fähigkeitsbaum».');
 }
 
 // ---------- Online: Konto und Duelle ----------
