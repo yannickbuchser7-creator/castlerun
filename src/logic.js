@@ -171,13 +171,16 @@ const SKINS = [
   {id:'geist',  n:'Geisterhaft', r:3, m:'#7af0d0', d:'#2a8a78', l:'#d8fff4', s:'#bff8ea', b:'#3aa890'}
 ];
 const SKIN_BY = {}; SKINS.forEach(s => SKIN_BY[s.id] = s);
-const CHEST = ['Holztruhe', 'Bronzetruhe', 'Silbertruhe', 'Goldtruhe', 'Diamanttruhe', 'Legendentruhe'];
+// Eine Truhe je Liga (10 Ligen seit 14.12.). Je höher die Liga, desto mehr Gold/Kronen und desto bessere Seltenheit.
+const CHEST = ['Holztruhe', 'Steintruhe', 'Bronzetruhe', 'Eisentruhe', 'Silbertruhe', 'Goldtruhe', 'Platintruhe', 'Diamanttruhe', 'Meistertruhe', 'Legendentruhe'];
+const NCH = CHEST.length;
 const CHEST_PRICE = 300;
-function chestOdds(tier) { // Wahrscheinlichkeit je Seltenheit
-  const e = 0.08 + tier * 0.025, l = 0.015 + tier * 0.012, s = 0.26 + tier * 0.02;
-  return [1 - e - l - s, s, e, l];
-}
-// Burg-Skins: nur aus Diamant- (4) und Legendentruhen (5), rein optisch
+const CHEST_ODDS = [ // Gewöhnlich, Selten, Episch, Legendär
+  [0.72, 0.245, 0.03, 0.005], [0.66, 0.29, 0.04, 0.01], [0.60, 0.33, 0.055, 0.015], [0.53, 0.37, 0.08, 0.02], [0.46, 0.40, 0.11, 0.03],
+  [0.38, 0.43, 0.15, 0.04], [0.30, 0.45, 0.19, 0.06], [0.20, 0.47, 0.25, 0.08], [0.10, 0.48, 0.31, 0.11], [0.03, 0.45, 0.37, 0.15]];
+function chestOdds(tier) { return CHEST_ODDS[Math.max(0, Math.min(NCH - 1, tier | 0))].slice(); }
+const CHEST_GOLD = [15, 25, 35, 50, 70, 95, 125, 165, 215, 280]; // Grund-Gold je Truhe (dazu Zufall)
+// Burg-Skins: nur aus Platin- bis Legendentruhen, rein optisch
 const CASTLES = [
   {id:'eis',     n:'Eisburg',     r:2},
   {id:'knochen', n:'Knochenburg', r:2},
@@ -185,8 +188,8 @@ const CASTLES = [
   {id:'geist',   n:'Geisterburg', r:3}
 ];
 const CASTLE_BY = {}; CASTLES.forEach(s => CASTLE_BY[s.id] = s);
-const CASTLE_CH = [0, 0, 0, 0, 0.1, 0.18]; // Chance auf einen Burg-Skin je Truhe
-const CHEST_KR = [3, 5, 8, 12, 18, 25];      // Kronen je Truhe (nur Feldzug, im Duell und in der Rangliste ohne Wirkung)
+const CASTLE_CH = [0, 0, 0, 0, 0, 0, 0.05, 0.1, 0.14, 0.18]; // Chance auf einen Burg-Skin je Truhe
+const CHEST_KR = [3, 5, 7, 10, 13, 17, 22, 28, 35, 45];     // Kronen je Truhe (nur Feldzug, im Duell und in der Rangliste ohne Wirkung)
 const PITY = 10;                             // spätestens jede 10. Truhe mindestens Episch
 function pityLeft(sv) { return Math.max(1, PITY - (sv.pity || 0)); }
 function openChest(sv, tier, rand) {
@@ -196,12 +199,12 @@ function openChest(sv, tier, rand) {
   const pity = (sv.pity || 0) >= PITY - 1 && rar < 2;
   if (pity) rar = 2;
   const kr = Math.round(CHEST_KR[tier] * cfgF('kr'));
-  let gold = 10 + tier * 6 + Math.floor(rand() * 10);
+  let gold = Math.round((CHEST_GOLD[tier] + Math.floor(rand() * (10 + tier * 5))) * cfgF('gold'));
   sv.kronen = (sv.kronen || 0) + kr;
   sv.csk = sv.csk || [];
   const free = CASTLES.filter(c => !sv.csk.includes(c.id));
   if (free.length && rand() < CASTLE_CH[tier]) { // Burg-Skin statt Krieger-Skin
-    const w = c => c.r === 3 ? (tier >= 5 ? 2 : 1) : 3, tot = free.reduce((n, c) => n + w(c), 0);
+    const w = c => c.r === 3 ? (tier >= NCH - 1 ? 2 : 1) : 3, tot = free.reduce((n, c) => n + w(c), 0);
     let q = rand() * tot, cs = free[free.length - 1];
     for (const c of free) { q -= w(c); if (q < 0) { cs = c; break; } }
     sv.csk.push(cs.id); sv.pity = 0;
@@ -218,15 +221,19 @@ function openChest(sv, tier, rand) {
   return {k, skin:skin.id, rar, dup, gold, kr, tier, pity};
 }
 // Saison-Titel, z. B. «Legende S1»: Schlüssel 'liga-saison'
-function titleOk(t) { return typeof t === 'string' && /^[0-5]-[1-9][0-9]{0,2}$/.test(t); }
+function titleOk(t) { return typeof t === 'string' && /^[0-9]-[1-9][0-9]{0,2}$/.test(t); }
 function titleName(t) { if (!titleOk(t)) return ''; const [li, s] = t.split('-'); return LEAGUES[+li].n + ' S' + s; }
 function titleLi(t) { return titleOk(t) ? +t[0] : -1; }
 
 // ---------- Rangliste ----------
+// 10 Ligen (14.12., yanko). Die alten 6 Ligen behalten ihre Punktgrenzen (ausser Gold 1200 -> 1000),
+// dazwischen kamen Stein, Eisen, Platin und Meister.
 const LEAGUES = [
-  {n:'Holz', min:0, c:'#8a5a2e'}, {n:'Bronze', min:300, c:'#b0762a'}, {n:'Silber', min:700, c:'#b9c4cf'},
-  {n:'Gold', min:1200, c:'#e0b020'}, {n:'Diamant', min:1800, c:'#6fd6f0'}, {n:'Legende', min:2500, c:'#c04ae0'}
+  {n:'Holz', min:0, c:'#8a5a2e'}, {n:'Stein', min:150, c:'#8f8a80'}, {n:'Bronze', min:300, c:'#b0762a'}, {n:'Eisen', min:500, c:'#6f8294'},
+  {n:'Silber', min:700, c:'#b9c4cf'}, {n:'Gold', min:1000, c:'#e0b020'}, {n:'Platin', min:1350, c:'#7fe0c0'}, {n:'Diamant', min:1800, c:'#6fd6f0'},
+  {n:'Meister', min:2150, c:'#e0503a'}, {n:'Legende', min:2500, c:'#c04ae0'}
 ];
+const OLD_LI = [0, 2, 4, 5, 7, 9]; // alte Liga-/Truhen-Nummer (6 Ligen) -> neue (10 Ligen)
 function league(rp) { let i = 0; for (let j = 0; j < LEAGUES.length; j++) if (rp >= LEAGUES[j].min) i = j; return i; }
 const SEASON_MS = 28 * 864e5, SEASON_0 = Date.UTC(2026, 11, 1);
 function seasonOf(now) { return Math.max(1, Math.floor((now - SEASON_0) / SEASON_MS) + 1); }
@@ -239,20 +246,24 @@ function seasonCheck(sv, now) { // neue Saison: Belohnung nach bester Liga, Punk
   const li = league(rk.sbest || 0), played = rk.w + rk.l > 0, old = rk.season;
   rk.season = s; rk.rp = Math.floor(rk.rp / 2); rk.sbest = rk.rp;
   if (!played) return null;
-  const gold = 100 + li * 150; sv.gold += gold;
-  for (let i = 0; i <= Math.min(2, li); i++) addChest(sv, li);
+  const gold = 100 + li * 85, nch = 1 + Math.min(2, li >> 1); sv.gold += gold;
+  for (let i = 0; i < nch; i++) addChest(sv, li);
   const ti = li + '-' + old;
   sv.tis = sv.tis || []; if (!sv.tis.includes(ti)) sv.tis.push(ti);
   if (titleLi(sv.ti) <= li) sv.ti = ti; // besserer oder gleich guter Titel wird gleich getragen
-  return {li, gold, chests:Math.min(2, li) + 1, ti};
+  return {li, gold, chests:nch, ti};
 }
+const CB_FULL = 100, CB_WIN = 34, CB_LOSS = 10; // Truhen-Balken: 3 Siege oder z. B. 2 Siege + 4 Niederlagen = 1 Truhe
 function addChest(sv, tier) { sv.chests = sv.chests || []; if (sv.chests.length < 30) sv.chests.push(tier); }
 const BOT_A = ['Graf', 'Baron', 'Ritter', 'Lady', 'Hexe', 'Fürst', 'Herzogin', 'Söldner', 'Mönch', 'Jarl'];
 const BOT_B = ['Rabenherz', 'Eisenzahn', 'Blutmond', 'Nebelklinge', 'Aschenkron', 'Wolfsbann', 'Dornfels', 'Schattenfurt', 'Grimmbart', 'Krähenstein', 'Sturmfang', 'Moorgrund'];
-// Rangliste: jeder spielt mit seinen eigenen Krieger-Stufen. Bot-Stufen wachsen mit der Liga,
-// liegen aber nie über dem Stufen-Schnitt deines Ranglisten-Decks (wie bei den Skillpunkten).
-const BOT_LV = [1, 3, 6, 9, 12, 15];
-function botLevel(li, myLv) { return Math.max(1, Math.min(UMAX, BOT_LV[li], Math.round(myLv === undefined ? UMAX : myLv))); }
+// Rangliste: jeder spielt mit seinen eigenen Krieger-Stufen. Bot-Stufen wachsen mit der Liga.
+// Holz/Bronze: nie über dem Stufen-Schnitt deines Ranglisten-Decks. Ab Silber dürfen Bots etwas darüber liegen
+// (BOT_PLUS, 14.12., yanko: Rangliste schwerer), höchstens bis BOT_LV der Liga.
+const BOT_LV = [1, 2, 3, 5, 7, 10, 12, 14, 16, 18];
+const BOT_PLUS = [0, 0, 0, 0, 1, 1, 1, 2, 2, 2];
+const BOT_PTS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; // höchstens so viele Skillpunkte je Krieger
+function botLevel(li, myLv) { return Math.max(1, Math.min(UMAX, BOT_LV[li], Math.round(myLv === undefined ? UMAX : myLv) + BOT_PLUS[li])); }
 function makeBot(rp, rand, maxPts, myLv) { // maxPts: Bots haben nie mehr Skillpunkte als der Spieler im Schnitt; myLv: Stufen-Schnitt des Spieler-Decks
   rand = rand || Math.random;
   const brp = Math.max(0, Math.round(rp + (rand() - 0.45) * 140)), li = league(brp);
@@ -260,24 +271,28 @@ function makeBot(rp, rand, maxPts, myLv) { // maxPts: Bots haben nie mehr Skillp
   while (deck.length < DECK) deck.push(pool.splice((rand() * pool.length) | 0, 1)[0]);
   if (!deck.some(k => UNITS[k].proj)) deck[7] = 'bogen';
   const tr = {}, skin = {}, ul = {}, base = botLevel(li, myLv);
-  const pts = Math.min([2, 4, 5, 6, 8, 10][li], maxPts === undefined ? SP : maxPts);
+  const pts = Math.min(BOT_PTS[li], maxPts === undefined ? SP : maxPts + BOT_PLUS[li]);
   for (const k of ORDER) { ul[k] = Math.max(1, base - (rand() < 0.3 ? 1 : 0)); tr[k] = trRandom(rand, Math.min(pts, spFor(ul[k]))); }
-  for (const k of deck) if (rand() < 0.25 + li * 0.1) { const s = SKINS[(rand() * (li >= 3 ? 12 : 7)) | 0]; skin[k] = s.id; }
-  const cs = li >= 4 && rand() < (li >= 5 ? 0.4 : 0.2) ? CASTLES[(rand() * CASTLES.length) | 0].id : '';
-  const iq = Math.min(0.95, 0.12 + li * 0.15 + (brp - LEAGUES[li].min) / 4000);
+  for (const k of deck) if (rand() < 0.25 + li * 0.055) { const s = SKINS[(rand() * (li >= 5 ? 12 : 7)) | 0]; skin[k] = s.id; }
+  const cs = li >= 6 && rand() < CASTLE_CH[li] * 2.2 ? CASTLES[(rand() * CASTLES.length) | 0].id : '';
+  const iq = Math.min(0.95, 0.12 + li * 0.085 + (li >= 4 ? 0.05 : 0) + (brp - LEAGUES[li].min) / 4000);
   return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq, cs, ul};
 }
 function settleRanked(sv, win, bot) {
   const rk = sv.rk, li0 = league(rk.rp), diff = Math.max(-1, Math.min(1, (bot.rp - rk.rp) / 300));
   let d;
   if (win) { rk.streak = Math.max(0, rk.streak) + 1; d = Math.round(28 + diff * 8) + Math.min(4, rk.streak - 1) * 4; rk.w++; }
-  else { rk.streak = 0; d = -Math.round((18 - diff * 6) * [0.4, 0.7, 1, 1, 1.1, 1.2][li0]); rk.l++; }
+  else { rk.streak = 0; d = -Math.round((18 - diff * 6) * [0.4, 0.55, 0.7, 0.85, 1, 1, 1.05, 1.1, 1.15, 1.2][li0]); rk.l++; }
   rk.rp = Math.max(0, rk.rp + d); rk.best = Math.max(rk.best, rk.rp); rk.sbest = Math.max(rk.sbest || 0, rk.rp);
-  const li = league(rk.rp), gold = Math.round((win ? 25 + li * 10 + Math.min(4, rk.streak - 1) * 5 : 6) * cfgF('gold')), kr = Math.round((win ? 6 : 2) * cfgF('kr'));
+  const li = league(rk.rp), gold = Math.round((win ? 25 + li * 6 + Math.min(4, rk.streak - 1) * 5 : 6) * cfgF('gold')), kr = Math.round((win ? 6 : 2) * cfgF('kr'));
   sv.gold = (sv.gold || 0) + gold;
-  if (win) { addChest(sv, li); if (CFG.chest) addChest(sv, li); }
   sv.kronen += kr;
-  return {rk:true, win, d, rp:rk.rp, li, li0, gold, kr, chest:win ? li : -1, streak:rk.streak, bot:bot.name};
+  // Truhen-Balken: jedes Spiel lädt ihn (Sieg mehr, Niederlage weniger), voll = Truhe der aktuellen Liga
+  const cb0 = sv.cb || 0, add = (win ? CB_WIN : CB_LOSS) * (CFG.chest ? 2 : 1);
+  let cb = cb0 + add, nch = 0;
+  while (cb >= CB_FULL) { cb -= CB_FULL; nch++; addChest(sv, li); }
+  sv.cb = cb;
+  return {rk:true, win, d, rp:rk.rp, li, li0, gold, kr, chest:nch ? li : -1, nch, cb0, cb, add, streak:rk.streak, bot:bot.name};
 }
 
 // ---------- Burg-Ausbau ----------
@@ -296,7 +311,7 @@ const POWS = ['POW!','BAM!','KLONK!','ZACK!','WUMMS!'];
 function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
-  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:''}; }
+  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10}; }
 function defVol() { return {master:0.8, kampf:1, stimme:0.8, schritt:0.6, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
@@ -322,7 +337,10 @@ function fixSave(s) {
     if (cur && own.includes(cur)) o.skin[k] = cur;
   }
   o.gold = Math.max(0, Math.floor(+o.gold || 0));
-  o.chests = (Array.isArray(o.chests) ? o.chests : []).map(t => Math.max(0, Math.min(5, t | 0))).slice(0, 30);
+  const old = s && s.v !== undefined && s.lg !== 10; // Spielstand aus der Zeit mit 6 Ligen: Truhen und Titel umrechnen
+  o.chests = (Array.isArray(o.chests) ? o.chests : []).map(t => { t = t | 0; return old ? OLD_LI[Math.max(0, Math.min(5, t))] : Math.max(0, Math.min(NCH - 1, t)); }).slice(0, 30);
+  if (old) { const m = t => titleOk(t) ? OLD_LI[Math.min(5, +t[0])] + t.slice(1) : t; o.tis = (Array.isArray(o.tis) ? o.tis : []).map(m); o.ti = m(o.ti); }
+  o.lg = 10; o.cb = Math.max(0, Math.min(CB_FULL - 1, Math.floor(+o.cb || 0)));
   o.rk = Object.assign(defRk(), (s && s.rk) || {});
   o.pity = Math.max(0, Math.min(PITY - 1, Math.floor(+o.pity || 0)));
   o.csk = [...new Set((Array.isArray(o.csk) ? o.csk : []).filter(id => CASTLE_BY[id]))];
@@ -407,6 +425,8 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
   s.vis = Math.min(5, s.vis + 1);
   return s;
 }
+// Rangliste: Einkommen der Bots je Liga (14.12., yanko: schwerer; vorher 0.97/0.92/0.99/1.1/1.2/1.32), dazu Admin-Regler rk
+const RK_HARD = [1, 1, 1, 1, 1.04, 1.1, 1.16, 1.22, 1.27, 1.32];
 const FZ_HARD = 1.2; // Grundschwierigkeit Feldzug: Gegner +20 % (14.12., yanko: Feldzug schwerer)
 function fzMul(L) { // Feldzug-Härte: Grundwert × Admin-Regler, wächst von Level 3 bis 20 langsam ein (Einstieg bleibt leicht)
   const f = FZ_HARD * cfgF('fz');
@@ -433,7 +453,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin, sv.ul));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin, this.rk.ul));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq; this.S[1].cs = sv.cs || ''; E.cs = this.rk.cs || '';
-      const bm = ([0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
+      const bm = (RK_HARD[this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
@@ -873,4 +893,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed, CHEST, NCH, CB_FULL, CB_WIN, CB_LOSS, RK_HARD, BOT_PLUS, OLD_LI, CASTLE_CH, CHEST_GOLD};
