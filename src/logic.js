@@ -427,10 +427,12 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
 }
 // Rangliste: Einkommen der Bots je Liga (14.12., yanko: schwerer; vorher 0.97/0.92/0.99/1.1/1.2/1.32), dazu Admin-Regler rk
 const RK_HARD = [1, 1, 1, 1, 1.04, 1.1, 1.16, 1.22, 1.27, 1.32];
-const FZ_HARD = 1.2; // Grundschwierigkeit Feldzug: Gegner +20 % (14.12., yanko: Feldzug schwerer)
+const FZ_HARD = 1.3; // Grundschwierigkeit Feldzug (14.12., yanko: Feldzug schwerer)
+const FZ_LATE = 0.025; // je Level ab 80 zusätzlich (yanko: ab 80 wirklich schwerer)
 function fzMul(L) { // Feldzug-Härte: Grundwert × Admin-Regler, wächst von Level 3 bis 20 langsam ein (Einstieg bleibt leicht)
   const f = FZ_HARD * cfgF('fz');
-  return 1 + (f - 1) * Math.min(1, Math.max(0, (L - 2) / 18));
+  const late = L >= 80 ? 1 + FZ_LATE * (L - 79) : 1; // ab Level 80 steil: Gipfel soll wirklich schwer sein
+  return (1 + (f - 1) * Math.min(1, Math.max(0, (L - 2) / 18))) * (1 + (late - 1) * cfgF('fz'));
 }
 function sideCampaign(L) {
   const f = fzMul(L);
