@@ -442,7 +442,7 @@ function drawCastle(c, side, lv, ratio, t, shake, turm, cs) {
   c.save();
   if (CL.id === 'geist') { c.save(); c.translate(side < 0 ? W - 66 : 66, B - 120); c.globalAlpha = 0.22 + Math.sin(t * 2) * 0.06; circ(c, 0, 0, 150); const g = c.createRadialGradient(0, 0, 10, 0, 0, 150); g.addColorStop(0, '#9fffe0'); g.addColorStop(1, 'rgba(159,255,224,0)'); c.fillStyle = g; c.fill(); c.restore(); }
   if (side < 0) { c.translate(W, 0); c.scale(-1, 1); }
-  if (shake > 0) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 2);
+  if (shake > 0 && OPT.shake) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 2);
   c.save(); c.translate(0, B);
   tower(c, 4, 52, -200, 0, tm.m, t, lv, tm.m);
   if (lv >= 1) tower(c, 50, 42, -250, 0, tm.d, t + 1, lv, tm.l);
@@ -518,6 +518,7 @@ function makeBG() {
 const CLOUDS = [[80, 60, 1], [330, 110, 0.8], [600, 50, 1.2], [820, 120, 0.9]];
 function drawSky(c, t) {
   c.drawImage(BG, -EX, -EY, W + 2 * EX, H + 2 * EY);
+  if (!OPT.gfx) { c.fillStyle = 'rgba(8,4,16,.25)'; FULL(c); return; }
   for (const [x0, y, s] of CLOUDS) {
     const x = ((x0 + EX + t * 8 * s) % (W + 2 * EX + 160)) - 80 - EX;
     c.save(); c.translate(x, y); c.scale(s, s);
@@ -604,7 +605,7 @@ function drawFx(c, f) {
 
 // ---------- Ton: realistische Klänge, beim Start physikalisch berechnet (Metall-Moden, gezupfte Sehne, Trommeln, Hall) ----------
 let AC = null, lastSnd = {}, MASTER = null, REV = null, SB = null, WET = null, CURV = 1;
-const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', impact:'kampf', breath:'kampf', march:'schritt', voice:'stimme', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
+const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', impact:'kampf', breath:'kampf', march:'schritt', voice:'stimme', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', fanfare:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
 function applyVol() { if (MASTER) MASTER.gain.value = save.vol.master; if (WET) WET.gain.value = save.vol.hall * 0.45; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 function biq(d, sr, type, f, q, f2) { // RBJ-Biquad, optional Frequenz-Verlauf f -> f2
@@ -1038,7 +1039,7 @@ function audioSetup() {
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / sr / 0.4); biq(d, sr, 'lp', 3500, 0.7); }
   REV.buffer = ir; WET = AC.createGain(); WET.gain.value = save.vol.hall * 0.45; const wet = WET; REV.connect(wet); wet.connect(comp);
   // Klänge werden nach und nach im Hintergrund berechnet, damit nichts ruckelt; was sofort gebraucht wird, entsteht beim ersten Abspielen
-  loadReal();
+  loadReal(); fanLoad();
   const q = Object.keys(SVAR_ALL()); (function warm() { const k = q.shift(); if (!k) return; sbank(k); setTimeout(warm, 12); })();
 }
 const SVAR_ALL = () => Object.assign({clang:1, clash:4, swish:4, bow:3, thunk:3, snare:3, kick:2, crash:1, rubble:2, coin:2, creak:1, tick:1, bell:2, horn:1, roar:1, whoosh:2, latch:1, anvil:1}, SVAR);
@@ -1057,7 +1058,29 @@ function play(k, t, vol, rate) {
   let out = g; if (PAN && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = PAN; g.connect(p); out = p; }
   out.connect(MASTER); out.connect(REV); s.start(Math.max(t, AC.currentTime));
 }
+// ---------- Startsignal vor jedem Kampf ----------
+// Fanfare aus echten Aufnahmen (Trompeten, Waldhorn, Pauken, Becken aus VSCO 2 CE, CC0; siehe snd/QUELLEN.md).
+// Aufbau: «2» ta-ta-ta-taa, «1» ta-ta-ta-taa, bei 2,0 s (Kampfbeginn) der Schlussakkord mit Pauke.
+// Fehlt die Datei (z. B. im claude.ai-Artifact), spielt eine berechnete Fanfare im gleichen Takt.
+const CD_LEN = 2; let FAN = null, FANLD = false;
+function fanLoad() {
+  if (FANLD || !AC || !/^https?:/.test(location.protocol) || typeof fetch !== 'function') return; FANLD = true;
+  fetch('snd/fanfare.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(a => new Promise((ok, no) => AC.decodeAudioData(a, ok, no))).then(b => { FAN = b; }).catch(() => {});
+}
+function sfxFanfare(t, left) { // left = Sekunden bis Kampfbeginn (Gast im Duell steigt evtl. etwas später ein)
+  const off = Math.max(0, Math.min(CD_LEN, CD_LEN - left));
+  if (FAN) {
+    const s = AC.createBufferSource(), g = AC.createGain(), w = AC.createGain();
+    s.buffer = FAN; g.gain.value = 0.95 * CURV; w.gain.value = 0.35; s.connect(g); g.connect(MASTER); g.connect(w); w.connect(REV);
+    s.start(t, off); return;
+  }
+  const at = (d, k, v, r) => { if (d >= off - 0.01) play(k, t + d - off, v, r); };
+  for (const b of [0, 1]) { for (let i = 0; i < 3; i++) { at(b + i * 0.15, 'horn', 0.3, 1.5 + b * 0.25); at(b + i * 0.15, 'snare', 0.18); } at(b + 0.45, 'horn', 0.5, 1.12 + b * 0.25); at(b + 0.45, 'kick', 0.6, 0.7); }
+  at(2, 'horn', 0.6, 1.5); at(2, 'horn', 0.5, 1); at(2, 'kick', 0.9, 0.6); at(2, 'crash', 0.45);
+}
 function sfx(n, o) {
+  if (OPT.vib) vibe(n, o);
   if (!save.snd || !AC) return;
   audioSetup();
   CURV = save.vol[SCAT[n]] === undefined ? 1 : save.vol[SCAT[n]]; if (CURV < 0.01 || save.vol.master < 0.01) return;
@@ -1099,12 +1122,14 @@ function sfx(n, o) {
     case 'chest': play('creak', t, 0.5, 1.2); play('thunk', t + 0.05, 0.4, 0.7); break;
     case 'chestopen': play('latch', t, 0.7); play('kick', t + 0.05, 0.6, 0.9); play('crash', t + 0.08, 0.35); for (let i = 0; i < 6; i++) play('coin', t + 0.2 + i * 0.07, 0.25); break;
     case 'chestrare': play('bell', t, 0.5); play('bell', t + 0.25, 0.4, 1.5); play('crash', t, 0.5); break;
+    case 'fanfare': sfxFanfare(t, o && o.left !== undefined ? o.left : CD_LEN); break;
     case 'boss': play('kick', t, 1, 0.6); play('kick', t + 0.45, 1, 0.6); play('kick', t + 0.9, 1, 0.55); break;
   }
 }
 
 // ---------- Szenen ----------
-let toast2 = null;
+let toast2 = null, UIR = {}; // UIR: Lage der Knöpfe mit id in diesem Bild (für das Tutorial)
+function reg(id, e) { UIR[id] = {x:e.x, y:e.y, w:e.w, h:e.h, b:e.fn ? e : null}; if (e.fn) btns.push(e); }
 let scene = 'title', B = null, demo = null, res = null, paused = false, speed = 1, page = 0, T = 0, btns = [], endTimer = 0, toast = null;
 const press = {x:-1, y:-1, on:false};
 
@@ -1116,7 +1141,9 @@ function button(c, x, y, w, h, label, col, fn, opt) {
   rr(c, x, y + dy, w, h, 14); P(c, opt.off ? '#9a9088' : col, 3.5);
   rr(c, x + 6, y + dy + 5, w - 12, h * 0.3, 8); c.fillStyle = 'rgba(255,255,255,.25)'; c.fill();
   if (label) txt(c, label, x + w / 2, y + h / 2 + dy + 1, opt.size || 26, '#fff');
-  if (fn && !opt.off) btns.push({x, y, w, h, fn});
+  const e = fn && !opt.off ? {x, y, w, h, fn} : null;
+  if (e) btns.push(e);
+  if (opt.id) UIR[opt.id] = {x, y, w, h, b:e};
   return dy;
 }
 function panel(c, x, y, w, h, col) { rr(c, x + 6, y + 8, w, h, 18); c.fillStyle = 'rgba(42,26,18,.6)'; c.fill(); rr(c, x, y, w, h, 18); P(c, col || '#d9c294', 4); }
@@ -1127,9 +1154,9 @@ function titleTag(c, x, y, t, sz, align) {
   c.font = sz + 'px ' + FONT; const w = c.measureText(n).width + sz * 1.6, h = sz * 1.7;
   const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
   rr(c, x0, y - h / 2, w, h, h / 2); c.fillStyle = '#2a1a12'; c.fill();
-  c.lineWidth = li >= 4 ? 3 : 2; c.strokeStyle = col; c.stroke();
-  if (li >= 5) { c.save(); rr(c, x0, y - h / 2, w, h, h / 2); c.clip(); const q = ((T * 0.5) % 1) * (w + 40) - 20; c.globalAlpha = 0.35; poly(c, [x0 + q - 8, y - h, x0 + q + 4, y - h, x0 + q - 8, y + h, x0 + q - 20, y + h]); c.fillStyle = '#fff'; c.fill(); c.restore(); }
-  if (li >= 3) { crown(c, x0 + 2, y - h / 2 + 1, sz / 22); }
+  c.lineWidth = li >= 7 ? 3 : 2; c.strokeStyle = col; c.stroke();
+  if (li >= 8) { c.save(); rr(c, x0, y - h / 2, w, h, h / 2); c.clip(); const q = ((T * 0.5) % 1) * (w + 40) - 20; c.globalAlpha = 0.35; poly(c, [x0 + q - 8, y - h, x0 + q + 4, y - h, x0 + q - 8, y + h, x0 + q - 20, y + h]); c.fillStyle = '#fff'; c.fill(); c.restore(); }
+  if (li >= 5) { crown(c, x0 + 2, y - h / 2 + 1, sz / 22); }
   txt(c, n, x0 + w / 2, y + 1, sz, col, 'center', '#000');
   return w;
 }
@@ -1139,18 +1166,76 @@ function kronenBadge(c, x, y) {
 }
 function small(c, s, x, y, col, align, sz) { c.font = (sz || 15) + 'px system-ui, sans-serif'; c.fillStyle = col || '#e6d3a8'; c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 function go(s) {
-  oppView = false;
+  oppView = false; deckEd = null;
   if (B && B.pvp) netLeaveMatch();
   scene = s; paused = false; if (s !== 'battle') { B = null; res = null; }
 }
 function startAi() {
   B = new Battle(30, save, {ai:save.ai.lvl}); B.sfx = sfx; res = null; endTimer = 0; paused = false; scene = 'battle'; B.siegeMsg = false;
   toast = {s:'KI-Stufe ' + save.ai.lvl + ': Die KI kämpft mit deinen Truppen, nur stärker.', t:4};
+  startSig(B);
 }
 function startLevel(L) {
   B = new Battle(L, save); B.sfx = sfx; res = null; endTimer = 0; paused = false; scene = 'battle';
-  if (L === 1 && !save.stars[1]) toast = {s:'Tippe unten auf einen Kämpfer, um ihn loszuschicken!', t:6};
+  if (!save.seen.tut && save.max <= 2 && !TUT) tutStart(false);
+  if (L === 1 && !save.stars[1] && !TUT) toast = {s:'Tippe unten auf einen Kämpfer, um ihn loszuschicken!', t:6};
   if (L % 10 === 0) toast = {s:'Boss-Level! Der Schwarze Ritter kommt.', t:4};
+  startSig(B);
+}
+// Startsignal: 2 s Countdown mit Fanfare. Solange er läuft, steht der Kampf (keine Münzen, keine KI, kein Einsetzen).
+// Im Tutorial (erster Feldzug-Kampf) fällt er weg, damit die Führung nicht gestört wird.
+function startSig(b) {
+  b.cd = TUT && TUT.i < 3 ? 0 : CD_LEN; b.go = b.cd > 0 ? 0 : 9;
+  if (b.cd > 0) sfx('fanfare', {left:b.cd});
+}
+function cdHold(b) { return !!(b && b.cd > 0); }
+// Anzeige: Kriegsbanner mit Schild und gekreuzten Schwertern, darin gross die Sekunden; danach «Zu den Waffen!»
+function drawStartSig(c, b, dt) {
+  if (b.cd === undefined || b.go === undefined || b.go > 1.1) return;
+  const ease = k => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3), cx = W / 2;
+  let yo, a = 1;
+  if (b.cd > 0) yo = -300 * (1 - ease((CD_LEN - b.cd) / 0.32));
+  else { if (!paused || b.pvp) b.go += dt; yo = -340 * ease((b.go - 0.15) / 0.45); a = Math.max(0, 1 - Math.max(0, b.go - 0.7) / 0.4); }
+  c.save(); c.globalAlpha = a;
+  c.fillStyle = 'rgba(8,4,16,' + (b.cd > 0 ? 0.42 : 0.42 * Math.max(0, 1 - b.go / 0.4)) + ')'; c.fillRect(-EX, -EY, W + 2 * EX, 434 + EY);
+  const y0 = 96 + yo, wv = i => Math.sin(T * 2.6 + i) * 4; // Tuch weht leicht
+  // Stange mit Spitzen und Kordeln
+  line(c, [cx - 100, y0, cx - 70, y0 - 26, cx + 70, y0 - 26, cx + 100, y0], '#c9a227', 2.5);
+  line(c, [cx - 128, y0, cx + 128, y0], OL, 14); line(c, [cx - 128, y0, cx + 128, y0], '#5a3a22', 9);
+  for (const sx of [-1, 1]) { poly(c, [cx + sx * 128, y0 - 9, cx + sx * 146, y0, cx + sx * 128, y0 + 9]); P(c, '#c9a227', 2.5); }
+  // Tuch: dunkles Blutrot mit Schwalbenschwanz und Goldborte
+  const bot = y0 + 258;
+  poly(c, [cx - 104, y0 + 4, cx + 104, y0 + 4, cx + 104 + wv(0), bot, cx + wv(1), bot - 44, cx - 104 + wv(2), bot]); P(c, '#5e1414', 4);
+  poly(c, [cx - 92, y0 + 14, cx + 92, y0 + 14, cx + 92 + wv(0), bot - 20, cx + wv(1), bot - 60, cx - 92 + wv(2), bot - 20]);
+  c.strokeStyle = '#c9a227'; c.lineWidth = 3; c.stroke();
+  for (const sx of [-52, 0, 52]) line(c, [cx + sx, y0 + 18, cx + sx + wv(sx) * 0.6, bot - 40], 'rgba(0,0,0,.22)', 10);
+  // Gekreuzte Schwerter hinter dem Schild
+  const sy = y0 + 122;
+  for (const r of [-0.72, 0.72]) {
+    c.save(); c.translate(cx, sy); c.rotate(r);
+    poly(c, [-6, -92, 0, -106, 6, -92, 6, 58, -6, 58]); P(c, '#b9c2ca', 2.5); line(c, [0, -90, 0, 50], 'rgba(255,255,255,.45)', 2);
+    rr(c, -24, 56, 48, 9, 4); P(c, '#c9a227', 2.5); rr(c, -5, 64, 10, 28, 3); P(c, '#4a2f1c', 2.5); circ(c, 0, 96, 7); P(c, '#c9a227', 2.5);
+    c.restore();
+  }
+  // Schild aus dunklem Eisen
+  const shY = y0 + 52;
+  c.beginPath(); c.moveTo(cx - 62, shY); c.lineTo(cx + 62, shY); c.lineTo(cx + 62, shY + 58);
+  c.quadraticCurveTo(cx + 60, shY + 116, cx, shY + 146); c.quadraticCurveTo(cx - 60, shY + 116, cx - 62, shY + 58); c.closePath(); P(c, '#26202e', 4);
+  c.beginPath(); c.moveTo(cx - 52, shY + 9); c.lineTo(cx + 52, shY + 9); c.lineTo(cx + 52, shY + 58);
+  c.quadraticCurveTo(cx + 50, shY + 106, cx, shY + 132); c.quadraticCurveTo(cx - 50, shY + 106, cx - 52, shY + 58); c.closePath();
+  c.strokeStyle = '#c9a227'; c.lineWidth = 3; c.stroke();
+  for (const [x, y] of [[-46, 8], [46, 8], [-46, 66], [46, 66]]) { circ(c, cx + x, shY + y, 3.5); P(c, '#c9a227', 1.5); }
+  if (b.cd > 0) {
+    const n = Math.ceil(b.cd), ph = n - b.cd, pop = 1 + 0.7 * Math.max(0, 1 - ph / 0.2); // jede Sekunde springt die Zahl auf
+    c.save(); c.translate(cx, shY + 66); c.scale(pop, pop); txt(c, String(n), 0, 0, 104, '#ffe14d', 'center', '#2a0a0a'); c.restore();
+    txt(c, b.pvp ? 'Macht euch bereit!' : 'Haltet euch bereit!', cx, bot + 34, 30, '#e6d3a8', 'center', '#1a0d08');
+  } else {
+    const pop = 1 + 0.5 * Math.max(0, 1 - b.go / 0.18);
+    c.save(); c.translate(cx, 236); c.scale(pop, pop);
+    burst(c, 0, 0, 150, 16, 'rgba(192,57,43,.55)');
+    txt(c, 'Zu den Waffen!', 0, 0, 76, '#ffe14d', 'center', '#3a0606'); c.restore();
+  }
+  c.restore();
 }
 
 function drawBattleField(c, b) {
@@ -1182,16 +1267,19 @@ function sceneBattle(c, dt) {
   const b = B;
   if (b.pvp) {
     netBattleTick(dt);
-    if (!B) return;
-    let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; }
-    if (!b.over) marchTick(b, dt);
-  } else if (!paused && !res) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
+    if (res) netRematchTick(dt);
+    if (B !== b) return; // Revanche gestartet oder Duell abgebrochen
+    if (b.cd > 0) { b.cd = Math.max(0, b.cd - dt); if (b instanceof Battle) dt = 0; } // Gastgeber hält den Kampf an, der Gast zeigt nur an
+    if (dt > 0) { let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } }
+    if (!b.over && !cdHold(b)) marchTick(b, dt);
+  } else if (!paused && !res && !tutHold() && b.cd > 0) b.cd = Math.max(0, b.cd - dt); // Startsignal in echter Zeit, auch bei x2
+  else if (!paused && !res && !tutHold()) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
   else if (res) b.update(dt);
   drawBattleField(c, b);
   // HUD oben
-  hpBig(c, 14, 12, 290, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
+  hpBig(c, 64, 12, 240, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
   hpBig(c, W - 304, 12, 290, b.ec / b.ecMax, '#ff5a3c', Math.ceil(b.ec) + (b.pvp ? ' ' + shortName(NET.oppName) : b.rk ? ' ' + shortName(b.rk.name) : b.aiLvl ? ' KI-Burg' : ' Feindesburg'), true);
-  rr(c, 14, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 36, 65, 12); txt(c, String(Math.max(0, Math.floor(b.coins))), 56, 66, 26, '#ffe14d', 'left');
+  rr(c, 64, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 86, 65, 12); UIR.coins = {x:64, y:46, w:150, h:38}; txt(c, String(Math.max(0, Math.floor(b.coins))), 106, 66, 26, '#ffe14d', 'left');
   if (b.pvp) {
     txt(c, 'Online-Duell', W / 2, 26, 30, '#fff');
     if (!res) { button(c, W / 2 - 130, 48, 130, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22}); button(c, W / 2 + 6, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; }, {size:22}); }
@@ -1219,11 +1307,11 @@ function sceneBattle(c, dt) {
       c.restore();
       rr(c, x + 8, y + h - 24, w - 16, 20, 10); P(c, '#5a3a22', 2);
       coin(c, x + 22, y + h - 14, 7); txt(c, String(cost), x + 34, y + h - 13, 18, b.coins >= cost ? '#ffe14d' : '#ff8a70', 'left');
-      const lv = b.rk || b.pvp ? 10 : save.ul[k] || 1;
-      if (lv > 1) { circ(c, x + w - 14, y + 14, 11); P(c, '#2f7de1', 2.5); txt(c, String(lv), x + w - 14, y + 15, 15, '#fff'); }
+      const lv = b.pvp ? 10 : save.ul[k] || 1; // Rangliste: eigene Stufe, Duell: alle Stufe 10
+      if (lv > 1 || b.rk) { circ(c, x + w - 14, y + 14, 11); P(c, '#2f7de1', 2.5); txt(c, String(lv), x + w - 14, y + 15, 15, '#fff'); }
       if (b.cool[k] > 0) { const r = b.cool[k] / d.cd; rr(c, x + 3, y + 3, w - 6, (h - 6) * Math.min(1, r), 10); c.fillStyle = 'rgba(30,20,10,.5)'; c.fill(); }
       if (!ok) { rr(c, x + 3, y + 3, w - 6, h - 30, 10); c.fillStyle = 'rgba(60,40,20,.25)'; c.fill(); }
-      btns.push({x, y, w, h, fn: () => b.buy(k)});
+      reg('card_' + k, {x, y, w, h, fn: () => cdHold(b) || b.buy(k)});
       skillBadge(c, b, k, x + 19, y + 19);
     } else {
       rr(c, x + w / 2 - 13, y + 26, 26, 22, 4); P(c, '#c9a227', 2.5);
@@ -1235,7 +1323,7 @@ function sceneBattle(c, dt) {
   const ax = 838, ay = 442, aw = 112, ah = 90;
   if (b.abilOn()) {
     const ready = b.abil >= b.abilMax;
-    button(c, ax, ay, aw, ah, '', ready ? '#e0442f' : '#8a6a4a', () => b.useAbil(), {off:!ready});
+    button(c, ax, ay, aw, ah, '', ready ? '#e0442f' : '#8a6a4a', () => cdHold(b) || b.useAbil(), {off:!ready});
     for (let i = 0; i < 3; i++) { c.save(); c.translate(ax + 34 + i * 20, ay + 32); c.rotate(1.1); line(c, [-12, 0, 8, 0], OL, 4); line(c, [-12, 0, 8, 0], '#ffe3a3', 2); poly(c, [8, -4, 15, 0, 8, 4]); P(c, '#dfe7ee', 1.5); c.restore(); }
     txt(c, 'Pfeilhagel', ax + aw / 2, ay + 66, 19, '#fff');
     if (!ready) { rr(c, ax + 10, ay + 78, aw - 20, 7, 3); c.fillStyle = '#3a2a22'; c.fill(); rr(c, ax + 10, ay + 78, (aw - 20) * b.abil / b.abilMax, 7, 3); c.fillStyle = '#ffe14d'; c.fill(); }
@@ -1244,15 +1332,16 @@ function sceneBattle(c, dt) {
   }
   if (!b.over && !save.seen.sk && b.deck.some(k => b.skillReady(k))) { save.seen.sk = 1; store(); toast = {s:'Spezialfähigkeit bereit! Tippe auf den leuchtenden Knopf oben links auf der Karte.', t:5}; }
   if ((b.aiLvl || b.rk || b instanceof Battle && b.pvp) && b.t > 120 && !b.siegeMsg) { b.siegeMsg = true; toast = {s:'Belagerung! Beide Burgen bröckeln jetzt.', t:3}; }
-  if (toast && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
+  if (toast && !tutHold() && !cdHold(b) && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
   // Ende
   if (b.over && !res) {
     endTimer += dt;
-    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk && res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); if (res.rk) topPush(); }
+    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk) { res.t0 = T; if (res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); else if (res.nch) setTimeout(() => sfx('chest'), 1500); } if (res.rk) topPush(); }
   }
+  if (!res && !oppView) drawStartSig(c, b, dt);
   if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
   if (res) { oppView = false; drawResult(c); }
-  else if (paused && !b.pvp) drawPause(c);
+  else if (paused && !b.pvp && !tutHold()) drawPause(c);
 }
 
 function drawPause(c) {
@@ -1261,7 +1350,7 @@ function drawPause(c) {
   txt(c, 'Pause', W / 2, 170, 52, '#ffe14d');
   button(c, W / 2 - 140, 214, 280, 58, 'Weiter', '#3f8a30', () => { paused = false; });
   button(c, W / 2 - 140, 290, 280, 58, 'Aufgeben', '#c0392b', () => { if (B && B.rk) { paused = false; forfeit(); } else go('map'); });
-  button(c, W / 2 - 140, 366, 280, 34, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
+  button(c, W / 2 - 140, 366, 280, 34, 'Einstellungen', '#8a6a4a', () => openSet(), {size:20});
 }
 
 function drawResult(c) {
@@ -1289,14 +1378,21 @@ function drawResult(c) {
     return;
   }
   if (res.pvp) {
-    txt(c, 'Duelle: ' + (save.pvpW || 0) + ' Siege, ' + (save.pvpL || 0) + ' Niederlagen', W / 2, y + 10, 22, '#5a3a22', 'center', '#d9c294');
-    button(c, W / 2 - 230, 396, 210, 58, 'Zur Lobby', '#8a6a4a', () => go('online'), {size:24});
-    button(c, W / 2 + 20, 396, 210, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+    txt(c, 'Duelle: ' + (save.pvpW || 0) + ' Siege, ' + (save.pvpL || 0) + ' Niederlagen', W / 2, y + 2, 22, '#5a3a22', 'center', '#d9c294');
+    const rv = NET.mr ? rvOpp() : null, nx = (NET.round || 1) + 1, they = rv === nx, me = NET.rvMe === nx, fr = NET.oppGone ? rvFriend() : null;
+    if (NET.oppGone) small(c, NET.oppGone, W / 2, y + 36, '#8f2114', 'center', 16);
+    else if (they && !me) txt(c, shortName(NET.oppName) + ' will eine Revanche!', W / 2, y + 36, 22 + Math.sin(T * 6), '#2f7de1', 'center', '#d9c294');
+    else if (me) small(c, 'Revanche angefragt. Warte auf ' + shortName(NET.oppName) + ' …', W / 2, y + 36, '#5a3a22', 'center', 16);
+    else if (NET.mr) small(c, 'Revanche: gleicher Modus (' + (B && B.dm ? 'mit' : 'ohne') + ' Skillbaum), beide müssen zustimmen. Vorher kannst du dein Deck ändern.', W / 2, y + 36, '#5a3a22', 'center', 13);
+    button(c, W / 2 - 230, 396, 140, 58, 'Lobby', '#8a6a4a', () => go('online'), {size:24});
+    button(c, W / 2 - 75, 396, 150, 58, 'Deck ändern', '#b8862b', openDeckEd, {size:21, off:me});
+    if (fr) button(c, W / 2 + 90, 396, 140, 58, 'Neu fordern', '#c0392b', () => { go('online'); frChallenge(fr); }, {size:20});
+    else button(c, W / 2 + 90, 396, 140, 58, they && !me ? 'Annehmen' : me ? 'Warte …' : 'Revanche', they && !me ? '#3f8a30' : '#c0392b', rematchAsk, {size:they && !me ? 24 : 22, off:!NET.mr || !!NET.oppGone || me});
     return;
   }
   const nx = res.win && res.L < MAXLV;
   button(c, W / 2 - 230, 396, 140, 58, 'Karte', '#8a6a4a', () => go('map'), {size:24});
-  button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'res_shop'});
   button(c, W / 2 + 90, 396, 140, 58, nx ? 'Weiter' : 'Nochmal', '#3f8a30', () => startLevel(nx ? res.L + 1 : res.L), {size:24});
 }
 
@@ -1315,20 +1411,21 @@ function sceneTitle(c, dt) {
   button(c, W / 2 - 316, 262, 304, 66, 'Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:34});
   button(c, W / 2 + 12, 262, 304, 66, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:34});
   if (save.chests.length) { circ(c, W / 2 + 306, 266, 15); P(c, '#e0442f', 3); txt(c, String(save.chests.length), W / 2 + 306, 267, 18, '#fff'); }
-  button(c, W / 2 - 316, 342, 152, 54, 'Krieger', '#b8862b', () => go('krieger'), {size:24});
-  button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 - 316, 342, 152, 54, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20, id:'menu_tree'});
+  button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'menu_shop'});
   button(c, W / 2 + 4, 342, 152, 54, 'Bestenliste', '#1f7a6a', openTop, {size:22});
   button(c, W / 2 + 164, 342, 152, 54, 'Online-Duell', '#c0392b', () => go('online'), {size:21});
   kronenBadge(c, W - 166, 14); goldBadge(c, W - 166, 60);
+  button(c, W - 166, 108, 150, 40, 'Tutorial', '#e08a2f', () => tutStart(true), {size:22});
+  if (!save.seen.tut && save.max > 2 && !save.seen.tutHint && !(toast2 && toast2.t > 0)) { save.seen.tutHint = 1; store(); toast2 = {s:'Neu: Tippe oben rechts auf «Tutorial» für eine kurze Führung zu Aufwerten und Skillbaum.', t:7}; }
   if (!save.seen.v2) { save.seen.v2 = 1; store(); toast2 = {s:'Neu: Mönch und Berserker, Skillbäume, Spezialfähigkeiten, Rangliste mit Truhen und Skins!', t:7}; }
   if (toast2 && (toast2.t -= dt) > 0) { panel(c, W / 2 - 330, 410, 660, 46, '#e6d3a8'); small(c, toast2.s, W / 2, 433, '#2f7de1', 'center', 15); }
-  button(c, 14, 14, 160, 40, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
   btns.unshift({x:W / 2 - 200, y:20, w:400, h:200, fn:adminTap});
-  if (FB && NET.uid && CFG.admin === NET.uid) button(c, 14, 110, 160, 40, 'Admin', '#1f7a6a', openAdmin, {size:20});
+  if (FB && NET.uid && CFG.admin === NET.uid) button(c, 66, 62, 160, 40, 'Admin', '#1f7a6a', openAdmin, {size:20});
   const ev = cfgEvent();
   if (!(toast2 && toast2.t > 0) && (CFG.msg || ev)) { panel(c, W / 2 - 330, 410, 660, 46, '#ffe9a8'); small(c, CFG.msg ? (CFG.msg + (ev ? ' · ' + ev : '')) : ev, W / 2, 433, '#8f2114', 'center', 15); }
   txt(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga', W / 2, 486, 22, '#fff');
-  if (FB) button(c, 14, 62, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
+  if (FB) button(c, 66, 14, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
   small(c, FB && NET.uid ? 'Angemeldet als ' + shortName(ACC.user) + (p2pName() !== ACC.user ? ' (Spielername ' + shortName(p2pName()) + ')' : '') + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : NET.cloud === 'fehler' ? ' · Konto nicht erreichbar' : ' · Konto wird geladen …') : NET.p2p ? 'Spieler: ' + p2pName() + ' · Ohne Konto: Spielstand nur auf diesem Gerät' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
 }
 
@@ -1354,14 +1451,14 @@ function sceneMap(c) {
   if (page < pages - 1) button(c, W - 84, 220, 64, 80, '>', '#8a6a4a', () => page++, {size:40});
   txt(c, 'Seite ' + (page + 1) + ' / ' + pages, W / 2, 470, 22, '#fff');
   button(c, 20, 460, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
-  button(c, W - 230, 460, 210, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W - 230, 460, 210, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'map_shop'});
 }
 
 const UPG_INFO = {
-  mauer:   {d:'Mehr Leben für die Burg', v:l => Math.round(800 * (1 + 0.2 * l)) + ' LP'},
-  schatz:  {d:'Mehr Münzen pro Kampf', v:l => (40 + 15 * l) + ' Start · ' + (5 + 0.6 * l).toFixed(1) + '/s'},
-  kaserne: {d:'Alle Kämpfer stärker', v:l => 'Kraft ' + Math.round((1 + 0.07 * l) * 100) + ' %'},
-  turm:    {d:'Schützen auf der Burg', v:l => l ? 'Schaden ' + Math.round(9 * (1 + 0.35 * l)) : 'nicht gebaut'}
+  mauer:   {d:'Mehr Leben für deine Burg', st:[['Burg-Leben', l => String(Math.round(800 * (1 + 0.2 * l)))]]},
+  schatz:  {d:'Mehr Münzen in jedem Kampf', st:[['Startmünzen', l => String(40 + 15 * l)], ['Münzen pro Sek.', l => (5 + 0.6 * l).toFixed(1)]]},
+  kaserne: {d:'Alle Kämpfer werden stärker', st:[['Kampfkraft', l => Math.round((1 + 0.07 * l) * 100) + ' %']]},
+  turm:    {d:'Schützen schiessen von der Burg', st:[['Pfeilschaden', l => l ? String(Math.round(9 * (1 + 0.35 * l))) : '–']]}
 };
 function upgIcon(c, k, x, y) {
   c.save(); c.translate(x, y);
@@ -1372,57 +1469,114 @@ function upgIcon(c, k, x, y) {
   c.restore();
 }
 let shopTab = 'burg';
+// Fortschrittsbalken für Stufen (Text liegt im Balken)
+function lvBar(c, x, y, w, h, l, mx, col) {
+  rr(c, x, y, w, h, h / 2); P(c, '#4a3322', 2.5);
+  const f = Math.max(0, Math.min(1, l / mx));
+  if (f > 0) { rr(c, x + 2, y + 2, Math.max(h - 4, (w - 4) * f), h - 4, (h - 4) / 2); c.fillStyle = col; c.fill(); }
+  txt(c, l >= mx ? 'Stufe ' + l + ' · Max' : 'Stufe ' + l + ' / ' + mx, x + w / 2, y + h / 2 + 1, h - 3, '#fff');
+}
+function arrowR(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s);
+  poly(c, [-7, -3, 1, -3, 1, -8, 9, 0, 1, 8, 1, 3, -7, 3]); P(c, '#3f8a30', 2.5); c.restore();
+}
+function heartIco(c, x, y, s) {
+  c.save(); c.translate(x, y); c.scale(s, s); c.beginPath(); c.moveTo(0, 6);
+  c.bezierCurveTo(-10, -1, -7, -9, 0, -4); c.bezierCurveTo(7, -9, 10, -1, 0, 6); P(c, '#d33b2c', 2); c.restore();
+}
+function swordIco(c, x, y, s) { c.save(); c.translate(x, y + 7 * s); c.rotate(0.6); c.scale(s * 0.9, s * 0.9); sword(16)(c); c.restore(); }
+// Kaufen-Knopf mit Krone und Preis; zeigt «Max» oder fehlende Kronen
+function buyBtn(c, x, y, w, h, mx, cost, fn, sz, id) {
+  sz = sz || 22;
+  if (mx) { rr(c, x, y + 4, w, h, 14); c.fillStyle = OL; c.fill(); rr(c, x, y, w, h, 14); P(c, '#b8860b', 3.5); star(c, x + w / 2 - 34, y + h / 2, 10, '#ffe14d'); txt(c, 'Max', x + w / 2 + 8, y + h / 2 + 1, sz, '#fff'); return; }
+  const can = save.kronen >= cost, dy = button(c, x, y, w, h, '', '#3f8a30', fn, {off:!can, id});
+  c.font = sz + 'px ' + FONT; const lab = w >= 150 ? 'Ausbauen' : 'Stufe +1', tw = c.measureText(lab).width, nw = c.measureText(String(cost)).width;
+  const tot = tw + 14 + 22 + 4 + nw, x0 = x + (w - tot) / 2, cy = y + h / 2 + dy + 1;
+  txt(c, lab, x0, cy, sz, '#fff', 'left');
+  crown(c, x0 + tw + 14 + 11, cy - 1, 0.85);
+  txt(c, String(cost), x0 + tw + 14 + 26, cy, sz, can ? '#fff' : '#ffb3a8', 'left');
+}
+function shopHint(c, s) {
+  rr(c, 186, 476, W - 386, 44, 12); c.fillStyle = 'rgba(42,26,18,.75)'; c.fill();
+  small(c, s, W / 2, 498, '#e6d3a8', 'center', 13);
+}
 function sceneShop(c) {
   drawSky(c, T);
-  c.fillStyle = 'rgba(42,26,18,.35)'; FULL(c);
+  c.fillStyle = 'rgba(18,13,34,.55)'; FULL(c);
   txt(c, 'Ausbauen', W / 2, 36, 44, '#ffe14d');
   kronenBadge(c, W - 166, 14);
-  button(c, 20, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'burg'; }, {size:24});
-  button(c, 150, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'unit'; }, {size:24});
+  button(c, 66, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#5a4636', () => { shopTab = 'burg'; }, {size:24});
+  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#5a4636', () => { shopTab = 'unit'; }, {size:24, id:'tab_unit'});
   if (shopTab === 'burg') shopBurg(c); else shopUnits(c);
-  button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
+  button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24, id:'shop_back'});
   button(c, W - 200, 470, 180, 56, 'Zum Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:24});
 }
 function shopBurg(c) {
   UPG_KEYS.forEach((k, i) => {
-    const x = 26 + i * 232, y = 74, w = 212, h = 250, l = save.up[k], mx = l >= UPG[k].max, cost = upgCost(k, l);
+    const x = 26 + i * 232, y = 70, w = 212, h = 390, l = save.up[k], mx = l >= UPG[k].max, cost = upgCost(k, l), I = UPG_INFO[k];
     panel(c, x, y, w, h);
-    upgIcon(c, k, x + w / 2, y + 52);
-    txt(c, UPG[k].name, x + w / 2, y + 104, 28, '#5a3a22', 'center', '#e6d3a8');
-    txt(c, 'Stufe ' + l + ' / ' + UPG[k].max, x + w / 2, y + 130, 19, '#8a6a4a', 'center', '#e6d3a8');
-    small(c, UPG_INFO[k].d, x + w / 2, y + 152, '#5a3a22');
-    txt(c, UPG_INFO[k].v(l), x + w / 2, y + 174, 17, '#2f7de1', 'center', '#e6d3a8');
-    if (!mx) txt(c, '→ ' + UPG_INFO[k].v(l + 1), x + w / 2, y + 194, 17, '#3f8a30', 'center', '#e6d3a8');
-    const can = !mx && save.kronen >= cost;
-    button(c, x + 26, y + 206, w - 52, 38, mx ? 'Max' : '', '#3f8a30', () => { save.kronen -= cost; save.up[k]++; store(); sfx('buy'); }, {off:!can, size:22});
-    if (!mx) { crown(c, x + w / 2 - 22, y + 226, 0.9); txt(c, String(cost), x + w / 2 - 6, y + 226, 22, '#fff', 'left'); }
+    // Kopf: Name auf dunklem Band, Symbol im Medaillon
+    rr(c, x + 10, y + 10, w - 20, 34, 10); P(c, '#5a3a22', 2.5);
+    txt(c, UPG[k].name, x + w / 2, y + 28, 24, '#ffe14d');
+    circ(c, x + w / 2, y + 92, 42); P(c, '#3a2a3e', 3);
+    c.save(); circ(c, x + w / 2, y + 92, 40); c.clip(); upgIcon(c, k, x + w / 2, y + 86); c.restore();
+    small(c, I.d, x + w / 2, y + 150, '#5a3a22', 'center', 13);
+    lvBar(c, x + 16, y + 166, w - 32, 22, l, UPG[k].max, '#2f7de1');
+    // Wirkung: jetzt → nächste Stufe
+    const bx = x + 12, by = y + 200, bw = w - 24, bh = 112;
+    rr(c, bx, by, bw, bh, 12); c.fillStyle = 'rgba(90,58,34,.14)'; c.fill();
+    const cx = mx ? bx + bw / 2 : bx + bw * 0.25;
+    small(c, mx ? 'ENDSTUFE ERREICHT' : 'JETZT', cx, by + 14, '#8a6a4a', 'center', 11);
+    small(c, mx ? '' : 'DANACH', bx + bw * 0.75, by + 14, '#3f8a30', 'center', 11);
+    const rows = I.st, rh = rows.length > 1 ? 50 : 70;
+    rows.forEach(([lab, v], j) => {
+      const ry = by + 28 + j * rh + (rows.length > 1 ? 0 : 6);
+      small(c, lab, bx + bw / 2, ry + 6, '#5a3a22', 'center', 13);
+      txt(c, v(l), cx, ry + 28, 22, '#fff', 'center', OL);
+      if (!mx) { arrowR(c, bx + bw / 2, ry + 28, 1.3); txt(c, v(l + 1), bx + bw * 0.75, ry + 28, 22, '#8ff07a', 'center', OL); }
+    });
+    buyBtn(c, x + 14, y + 334, w - 28, 44, mx, cost, () => { save.kronen -= cost; save.up[k]++; store(); sfx('buy'); });
+    if (!mx && save.kronen < cost) small(c, 'Noch ' + (cost - save.kronen) + ' Kronen nötig', x + w / 2, y + 323, '#8f2114', 'center', 11);
   });
-  panel(c, 26, 340, 908, 112, '#e6d3a8');
-  txt(c, 'Tipp', 60, 362, 22, '#5a3a22', 'left', '#e6d3a8');
-  small(c, 'Burg-Ausbau gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.', W / 2, 392, '#5a3a22');
-  small(c, 'Jeden Krieger einzeln verbessern kannst du im Reiter «Kämpfer». Skillbäume, Skins und Deck: Menü «Krieger».', W / 2, 418, '#5a3a22');
+  shopHint(c, 'Gilt im Feldzug und gegen die KI. Im Duell sind beide Burgen gleich stark.');
 }
 function shopUnits(c) {
   const pm = 1 + 0.07 * save.up.kaserne;
   ORDER.forEach((k, i) => {
-    const x = 14 + (i % 5) * 188, y = 70 + ((i / 5) | 0) * 196, w = 178, h = 184, d = UNITS[k];
+    const x = 14 + (i % 5) * 188, y = 66 + ((i / 5) | 0) * 202, w = 178, h = 192, d = UNITS[k];
     const un = d.unlock <= save.max, l = save.ul[k] || 1, mx = l >= UMAX, cost = unitCost(k, l);
-    panel(c, x, y, w, h);
+    panel(c, x, y, w, h, un ? '#d9c294' : '#a8977a');
+    rr(c, x + 8, y + 8, w - 16, 28, 9); P(c, un ? '#5a3a22' : '#5c5046', 2.5);
+    txt(c, d.name, x + w / 2, y + 23, d.name.length > 12 ? 17 : 21, un ? '#ffe14d' : '#c9bca4');
     const big = k === 'ritter' || k === 'drache' || k === 'katapult';
-    if (!un) c.globalAlpha = 0.35;
-    drawUnit(c, {k, side:1, x:0, y:0, anim:un ? T : 0, walk:un, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 34, y + 112, big ? 0.5 : 0.75);
-    c.globalAlpha = 1;
-    txt(c, d.name, x + w / 2, y + 22, d.name.length > 12 ? 18 : 22, '#5a3a22', 'center', '#e6d3a8');
-    if (!un) { txt(c, 'ab Level ' + d.unlock, x + 114, y + 100, 18, '#8a6a4a', 'center', '#e6d3a8'); return; }
-    txt(c, 'Stufe ' + l + ' / ' + UMAX, x + 116, y + 46, 17, '#8a6a4a', 'center', '#e6d3a8');
-    small(c, spFor(l) + ' Skillpunkte' + (!mx && spFor(l + 1) > spFor(l) ? ' (+1)' : ''), x + 116, y + 62, '#7a2fb0', 'center', 11);
+    if (!un) {
+      c.globalAlpha = 0.3;
+      drawUnit(c, {k, side:1, x:0, y:0, anim:0, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + w / 2 - 6, y + 130, big ? 0.6 : 0.95);
+      c.globalAlpha = 1;
+      // Schloss
+      c.beginPath(); c.arc(x + w / 2, y + 86, 11, Math.PI, 0); c.lineWidth = 6; c.strokeStyle = OL; c.stroke();
+      c.beginPath(); c.arc(x + w / 2, y + 86, 11, Math.PI, 0); c.lineWidth = 3; c.strokeStyle = '#b8ab98'; c.stroke();
+      rr(c, x + w / 2 - 18, y + 84, 36, 28, 6); P(c, '#d4a42a', 3); circ(c, x + w / 2, y + 96, 4); c.fillStyle = OL; c.fill();
+      txt(c, 'ab Level ' + d.unlock, x + w / 2, y + 164, 20, '#fff');
+      return;
+    }
+    lvBar(c, x + 10, y + 42, w - 20, 18, l, UMAX, '#2f7de1');
+    rr(c, x + 8, y + 66, 64, 72, 10); c.fillStyle = 'rgba(58,42,62,.25)'; c.fill();
+    drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:true, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 36, y + 128, big ? 0.5 : 0.72);
     const hp = v => Math.round(d.hp * pm * unitMul(v)), dm = v => Math.round(d.dmg * pm * unitMul(v));
-    small(c, 'Leben ' + hp(l) + (mx ? '' : '→' + hp(l + 1)), x + 116, y + 78, '#5a3a22', 'center', 12);
-    small(c, 'Schaden ' + dm(l) + (mx ? '' : '→' + dm(l + 1)), x + 116, y + 100, '#5a3a22', 'center', 12);
-    const can = !mx && save.kronen >= cost;
-    button(c, x + 70, y + 126, 96, 40, mx ? 'Max' : '', '#3f8a30', () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, {off:!can, size:22});
-    if (!mx) { crown(c, x + 98, y + 146, 0.8); txt(c, String(cost), x + 112, y + 147, 21, '#fff', 'left'); }
+    const stat = (ico, a, b, ry) => {
+      ico(c, x + 86, ry, 1);
+      txt(c, String(a), x + 98, ry + 1, 18, '#fff', 'left');
+      if (!mx) { c.font = '18px ' + FONT; const aw = c.measureText(String(a)).width; arrowR(c, x + 110 + aw, ry + 1, 0.75); txt(c, String(b), x + 119 + aw, ry + 1, 18, '#8ff07a', 'left'); }
+    };
+    stat(heartIco, hp(l), hp(l + 1), y + 80);
+    stat(swordIco, dm(l), dm(l + 1), y + 104);
+    const sp = spFor(l), sp1 = !mx && spFor(l + 1) > sp;
+    rr(c, x + 78, y + 118, w - 86, 18, 9); c.fillStyle = sp1 ? '#7a2fb0' : 'rgba(122,47,176,.35)'; c.fill();
+    small(c, sp + ' Skillpunkte' + (sp1 ? ' › ' + (sp + 1) : ''), x + 78 + (w - 86) / 2, y + 128, '#fff', 'center', 11);
+    buyBtn(c, x + 10, y + 144, w - 20, 38, mx, cost, () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, 19, 'up_' + k);
   });
+  shopHint(c, 'Kaserne-Bonus (+' + Math.round(save.up.kaserne * 7) + ' %) ist eingerechnet. Skills, Skins und Deck: Menü «Fähigkeitsbaum».');
 }
 
 // ---------- Online: Konto und Duelle ----------
@@ -1458,7 +1612,7 @@ function resolveNames(peers) {
   NET.user.profiles(ids).then(ps => { for (const id of ids) NET.names[id] = (ps && ps[id] && ps[id].name) || 'Spieler'; }).catch(() => {});
 }
 function peerName(p) { return (p && p.by && NET.names[p.by]) || 'Spieler'; }
-const V2KEYS = ['deck', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen', 'pity', 'csk', 'cs', 'tis', 'ti'];
+const V2KEYS = ['deck', 'ddk', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen', 'pity', 'csk', 'cs', 'tis', 'ti', 'cb', 'lg'];
 function v2Score(o) { if (!o) return -1; let n = (o.gold || 0) + ((o.rk && (o.rk.w + o.rk.l)) || 0) * 50 + ((o.chests && o.chests.length) || 0) * 40 + ((o.csk && o.csk.length) || 0) * 400 + ((o.tis && o.tis.length) || 0) * 300; for (const k in (o.sk || {})) n += (o.sk[k] || []).length * 60; return n; }
 async function cloudLoad() {
   const key = KEY + '_' + NET.uid, local2 = loadSave(key), local = local2 || loadSave(KEY_V1 + '_' + NET.uid);
@@ -1516,7 +1670,7 @@ async function startMatch(role, p) {
   if (NET.match) return;
   NET.role = role; NET.oppPeer = p.peer; NET.oppName = peerName(p);
   NET.match = 'm-' + san(role === 'h' ? NET.myPeer : p.peer);
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; rvReset();
   lobbyPresence(); scene = 'netwait';
   try {
     NET.mr = await NET.room.join(NET.match);
@@ -1527,10 +1681,50 @@ async function startMatch(role, p) {
 function duelToast(dm, host) { toast = {s:'Duell ' + (dm ? 'mit' : 'ohne') + ' Skillbaum' + (host ? '' : ' (vom Gastgeber gewählt)') + '. Beide gleich stark.', t:3.5}; }
 function netAbort(msg) { netLeaveMatch(); NET.msg = msg; B = null; res = null; scene = 'online'; }
 function netLeaveMatch() {
-  if (NET.mr) { NET.mr.leave().catch(() => {}); }
+  const mr = NET.mr, bye = !!(mr && res && res.pvp && !NET.oppGone), peer = bye && NET.p2p ? NET.peer : null;
+  if (mr) {
+    if (bye) { // Ergebnis-Bildschirm verlassen: dem Gegner sagen, dass keine Revanche kommt, dann trennen
+      mr.presence({rv:-1}).catch(() => {});
+      setTimeout(() => { mr.leave().catch(() => {}); if (peer) { try { peer.destroy(); } catch (e) {} } }, 1500);
+    } else mr.leave().catch(() => {});
+  }
+  if (peer) NET.peer = null;
   NET.mr = null; NET.match = null; NET.chal = null; NET.acc = null; NET.mpeers = []; if (NET.p2p) p2pReset(); lobbyPresence();
 }
-function netEndMatch() { setTimeout(() => { if (NET.mr && (!B || res)) { NET.mr.leave().catch(() => {}); NET.mr = null; NET.match = null; if (NET.p2p) p2pReset(); lobbyPresence(); } }, 3000); }
+// ---- Revanche: Die Verbindung bleibt nach dem Duell offen. Beide tippen auf «Revanche», dann startet die nächste Runde im gleichen Modus. ----
+function rvReset() { NET.round = 1; NET.rvMe = 0; NET.rvSeen = 0; NET.oppGone = ''; NET.endAt = 0; NET.goneT = 0; }
+function netEndMatch() { NET.endAt = performance.now(); NET.goneT = 0; }
+function netQuiet() { if (NET.mr) NET.mr.leave().catch(() => {}); NET.mr = null; NET.match = null; NET.mpeers = []; if (NET.p2p) p2pReset(); lobbyPresence(); }
+function rvOpp() { const o = oppInMatch(); return o ? (+o.presence.rv || 0) : null; }
+function rematchAsk() {
+  if (!NET.mr || NET.oppGone || NET.rvMe > NET.round) return;
+  NET.rvMe = NET.round + 1; NET.mr.presence({rv:NET.rvMe}).catch(() => {}); sfx('coin');
+}
+function rvFriend() { const uid = NET.oppUid || (NET.dTarget && NET.dTarget.uid); return FB && NET.uid && uid ? (save.fr || []).find(f => f.uid === uid) : null; }
+function netRematchTick(dt) {
+  if (!NET.mr || NET.oppGone || !res || !res.pvp) return;
+  const now = performance.now(), o = oppInMatch(), rv = o ? (+o.presence.rv || 0) : 0;
+  NET.goneT = o ? 0 : (NET.goneT || 0) + dt;
+  if (rv < 0 || NET.goneT > 5) { NET.oppGone = shortName(NET.oppName) + ' hat das Duell verlassen.'; netQuiet(); return; }
+  if (NET.endAt && now - NET.endAt > 120000) { NET.oppGone = 'Keine Revanche: Die Zeit ist abgelaufen.'; netLeaveMatch(); return; }
+  if (rv === NET.round + 1 && NET.rvSeen !== rv) { NET.rvSeen = rv; if (NET.rvMe !== rv) sfx('boss'); }
+  if (NET.rvMe !== NET.round + 1 || rv !== NET.round + 1) return;
+  if (NET.role === 'h') { // Gastgeber startet die neue Runde, gleicher Modus wie vorher
+    const lag = B.lag || 0.2, dm = B.dm;
+    if (!o.presence.lo) return;
+    NET.round++;
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!dm}); B.sfx = sfx; B.lag = lag; startSig(B);
+    NET.lastOpp = now; NET.push = 0;
+  } else { // Gast wartet auf den ersten Spielstand der neuen Runde
+    const st = o.presence.st;
+    if (!st || (+st.rd || 1) !== NET.round + 1 || !o.presence.lo) return;
+    NET.round++; NET.cmds = [];
+    B = new NetView(loadout(save), o.presence.lo);
+    NET.lastSnap = now; B.apply(st); NET.lastSt = st; NET.rPt = +st.pt || 0;
+  }
+  res = null; endTimer = 0; NET.endAt = 0; oppView = false;
+  toast = {s:'Revanche! Runde ' + NET.round + ', wieder ' + (B.dm ? 'mit' : 'ohne') + ' Skillbaum.', t:3};
+}
 function oppInMatch() { if (NET.p2p) return NET.mr && NET.mr.theirs ? {isMe:false, presence:NET.mr.theirs} : null; return NET.mpeers.find(p => !p.isMe && p.presence && p.presence.role === (NET.role === 'h' ? 'g' : 'h')); }
 NET.cmd = a => {
   NET.seq++; NET.cmds.push([NET.seq, a]); if (NET.cmds.length > 10) NET.cmds.shift();
@@ -1553,7 +1747,7 @@ function sceneNetWait(c, dt) {
   if (o.presence.lo && o.presence.lo.v !== VERSION) { netAbort(shortName(NET.oppName) + ' spielt noch die alte CastleRun-Version. Für Duelle braucht ihr beide Version 2.'); return; }
   if (o.presence.lo && o.presence.lo.dv !== DUEL_V) { netAbort('Ihr habt verschiedene Duell-Regeln. Ladet beide die Seite neu und versucht es nochmal.'); return; }
   if (NET.role === 'h' && o.presence.lo) {
-    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!save.dtree}); B.sfx = sfx; duelToast(B.dm, true); res = null; endTimer = 0; scene = 'battle';
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!save.dtree}); B.sfx = sfx; duelToast(B.dm, true); res = null; endTimer = 0; scene = 'battle'; startSig(B);
     B.lag = NET.mr && NET.mr.relay ? 0.8 : 0.2; NET.peKey = ''; // Startwert, wird mit jedem Befehl des Gastes nachgemessen
     NET.lastOpp = performance.now(); NET.push = 0;
   } else if (NET.role === 'g' && o.presence.lo && o.presence.st) {
@@ -1566,7 +1760,7 @@ function netBattleTick(dt) {
   const now = performance.now(), o = oppInMatch();
   if (o) NET.lastOpp = now;
   if (NET.role === 'h') {
-    if (o && Array.isArray(o.presence.cmd)) {
+    if (o && Array.isArray(o.presence.cmd) && !cdHold(B)) { // während des Startsignals bleiben Befehle liegen
       for (const cm of o.presence.cmd) {
         if (!Array.isArray(cm) || typeof cm[0] !== 'number' || cm[0] <= NET.ack) continue;
         NET.ack = cm[0];
@@ -1589,12 +1783,12 @@ function netBattleTick(dt) {
     }
     if ((NET.push -= dt) <= 0 && NET.mr) {
       NET.push = NET.mr.relay ? 0.45 : 0.12;
-      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now);
+      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now); st.rd = NET.round || 1; if (B.cd > 0) st.cd = Math.round(B.cd * 100);
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
     }
   } else {
-    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
+    if (o && o.presence.st && o.presence.st !== NET.lastSt && (+o.presence.st.rd || 1) === (NET.round || 1)) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
     if (!B.over && now - NET.lastSnap > 8000) { B.over = B.pc / B.pcMax > B.ec / B.ecMax ? 1 : -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.'; }
   }
 }
@@ -1633,6 +1827,9 @@ class NetView {
   useAbil() { if (this.over || this.S[1].abil < this.abilMax) return false; NET.cmd('a'); this.S[1].abil = 0; sfx('abil'); return true; }
   apply(s) {
     if (!s || !Array.isArray(s.h)) return;
+    const cd = (+s.cd || 0) / 100; // Startsignal: Gastgeber gibt den Takt vor, danach zählt der Gast selbst weiter
+    if (this.cd === undefined) { this.cd = Math.min(CD_LEN, cd); this.go = cd > 0 ? 0 : 9; if (cd > 0) sfx('fanfare', {left:this.cd}); }
+    else if (!cd) this.cd = 0;
     const num = v => +v || 0;
     if (s.ov) this.over = -num(s.ov);
     if (typeof s.ak === 'number') { NET.ack = Math.max(NET.ack, s.ak); NET.cmds = NET.cmds.filter(c => c[0] > NET.ack); }
@@ -1701,7 +1898,7 @@ function p2pBoot() {
   scene = 'online'; p2pJoin(m[1]);
 }
 function p2pHost(code) {
-  if (!code) { p2pReset(); NET.msg = ''; code = Math.random().toString(36).slice(2, 8); NET.copied = ''; }
+  if (!code) { p2pReset(); NET.msg = ''; code = Math.random().toString(36).slice(2, 8); NET.copied = ''; NET.oppUid = ''; }
   else if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} }
   const peer = new Peer('castlerun-' + code, {debug:0});
   NET.peer = peer; NET.hosting = true; NET.code = code;
@@ -1725,7 +1922,7 @@ function p2pHostRevive() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.p2p) setTimeout(p2pHostRevive, 300); });
 function p2pJoin(code, relayTo) {
-  p2pReset(); NET.msg = ''; NET.joining = true;
+  p2pReset(); NET.msg = ''; NET.joining = true; NET.oppUid = relayTo || '';
   if (relayTo && FB && NET.uid) setTimeout(() => { if (NET.joining && !NET.match) { NET.joining = false; startMatchRelay('g', code, relayTo); } }, 6000);
   const peer = new Peer({debug:0}); NET.peer = peer;
   const t0 = Date.now(); let tries = 0;
@@ -1755,7 +1952,7 @@ function p2pJoin(code, relayTo) {
 function startMatchP2P(role, conn) {
   if (NET.match) return;
   NET.role = role; NET.match = 'p2p'; NET.hosting = false; NET.oppName = 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0; rvReset();
   const R = {theirs:null, mine:{}, conn};
   conn.on('data', d => {
     if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return;
@@ -1845,41 +2042,180 @@ function sceneOnline(c) {
     else small(c, 'Im Duell sind beide gleich stark: alle Krieger auf Stufe 10, gleiche Burg. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
   }
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => { NET.chal = null; NET.msg = ''; if (NET.p2p) p2pReset(); lobbyPresence(); go('title'); }, {size:24});
+  button(c, 180, 470, 142, 56, 'Duell-Deck', '#b8862b', openDeckEd, {size:20});
   button(c, W / 2 - 150, 470, 300, 56, 'Duell ' + (save.dtree ? 'mit' : 'ohne') + ' Skillbaum', save.dtree ? '#7a4fb0' : '#5a7a3a', () => { save.dtree = save.dtree ? 0 : 1; store(); toast = {s:save.dtree ? 'Mit Skillbaum: beide haben 10 Punkte je Krieger, jeder wählt seine Äste.' : 'Ohne Skillbaum: jeder Krieger ist auf beiden Seiten exakt gleich stark.', t:3.5}; }, {size:20});
   button(c, W - 200, 470, 180, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
 }
 
+// ---------- Duell-Deck bearbeiten (Online-Menü und zwischen Revanchen) ----------
+// Im Duell sind alle 10 Krieger verfügbar, alle auf Stufe 10. Man wählt 8. Der Gegner sieht das Deck erst im Kampf.
+var deckEd = null; // var: wird schon in go() gebraucht
+function openDeckEd() {
+  if (NET.rvMe > (NET.round || 1) && res && res.pvp) return; // Revanche schon angefragt: Deck steht fest
+  deckEd = {d:duelDeck(save), scene, msg:null};
+}
+function deckEdSave() {
+  save.ddk = deckEd.d.slice(); store(); deckEd = null;
+  if (NET.mr) NET.mr.presence({lo:loadout(save)}).catch(() => {}); // für die nächste Revanche
+  toast = {s:'Duell-Deck gespeichert.', t:2};
+}
+function drawDeckEd(c, dt) {
+  const E = deckEd;
+  if (E.scene !== scene || (res && res.pvp && NET.rvMe > (NET.round || 1))) { deckEd = null; return; }
+  btns = [];
+  c.fillStyle = 'rgba(20,12,6,.65)'; FULL(c);
+  panel(c, 90, 22, 780, 496);
+  txt(c, 'Duell-Deck', W / 2, 58, 40, '#ffe14d');
+  small(c, 'Im Duell hast du alle Krieger, alle auf Stufe 10. Wähle ' + DECK + '. Dein Gegner sieht sie erst im Kampf.', W / 2, 92, '#5a3a22', 'center', 14);
+  ORDER.forEach((k, i) => {
+    const x = 112 + (i % 5) * 150, y = 110 + ((i / 5) | 0) * 168, w = 140, h = 158, on = E.d.includes(k), big = k === 'ritter' || k === 'drache' || k === 'katapult';
+    rr(c, x, y, w, h, 12); P(c, on ? '#f6e0a0' : '#b5a68a', on ? 3.5 : 2);
+    if (on) { rr(c, x, y, w, h, 12); c.strokeStyle = '#3f8a30'; c.lineWidth = 3; c.stroke(); }
+    c.save(); rr(c, x + 3, y + 3, w - 6, h - 50, 10); c.clip();
+    if (!on) c.globalAlpha = 0.45;
+    drawUnit(c, {k, side:1, x:0, y:0, anim:on ? T : 1, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + w / 2 - (k === 'drache' ? 6 : 0), y + 102, big ? 0.7 : 1);
+    c.restore(); c.globalAlpha = 1;
+    txt(c, UNITS[k].name, x + w / 2, y + h - 36, UNITS[k].name.length > 12 ? 16 : 19, '#5a3a22', 'center', on ? '#f6e0a0' : '#b5a68a');
+    small(c, CLS[UNITS[k].cls], x + w / 2, y + h - 19, '#7a5a3a', 'center', 11);
+    if (on) { circ(c, x + w - 16, y + 16, 12); P(c, '#3f8a30', 2); txt(c, '✓', x + w - 16, y + 17, 15, '#fff'); }
+    btns.push({x, y, w, h, fn:() => {
+      if (on) E.d = E.d.filter(q => q !== k);
+      else if (E.d.length >= DECK) { E.msg = {s:'Das Deck ist voll (' + DECK + '). Nimm zuerst einen Krieger heraus.', t:2.5}; return; }
+      else E.d.push(k);
+    }});
+  });
+  const n = E.d.length, ok = n === DECK;
+  txt(c, n + ' / ' + DECK + ' Krieger', 562, 462, 24, ok ? '#3f8a30' : '#c0392b', 'center', '#d9c294');
+  button(c, 112, 444, 160, 50, 'Abbrechen', '#8a6a4a', () => { deckEd = null; }, {size:22});
+  button(c, 286, 448, 150, 42, 'Wie Feldzug', '#8a6a4a', () => { E.d = duelDeck({deck:save.deck}); }, {size:18});
+  button(c, 688, 444, 160, 50, 'Speichern', '#3f8a30', deckEdSave, {size:24, off:!ok});
+  if (!ok) small(c, 'Noch ' + (DECK - n) + ' wählen', 562, 488, '#8f2114', 'center', 13);
+  if (E.msg && (E.msg.t -= dt) > 0) { panel(c, W / 2 - 280, 236, 560, 54, '#e6d3a8'); txt(c, E.msg.s, W / 2, 264, 19, '#c0392b'); }
+}
+
 // ---------- Einstellungen ----------
-let showSet = false, drag = null;
+// Gerätebezogene Optionen (nicht im Konto, weil sie vom Handy abhängen): Vibration, Wackeln, Grafik, Bildschirm wach
+const OPT_KEY = 'castlerun_opt';
+const OPT = Object.assign({vib:1, shake:1, gfx:1, wake:1}, (() => { try { return JSON.parse(localStorage.getItem(OPT_KEY)) || {}; } catch (e) { return {}; } })());
+function optStore() { try { localStorage.setItem(OPT_KEY, JSON.stringify(OPT)); } catch (e) {} }
+const CAN_VIB = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+function vibe(n, o) {
+  if (!CAN_VIB) return;
+  let p = 0;
+  if (n === 'castle') { if (o && o.x === PC_X) p = 30; }
+  else if (n === 'win') p = [60, 50, 60, 50, 120];
+  else if (n === 'lose') p = [250];
+  else if (n === 'boss') p = [40, 40, 40];
+  else if (n === 'abil') p = 20;
+  if (p) try { navigator.vibrate(p); } catch (e) {}
+}
+let WAKE = null;
+function wakeOn() {
+  if (!OPT.wake || WAKE || !navigator.wakeLock || document.hidden) return;
+  navigator.wakeLock.request('screen').then(w => { WAKE = w; w.addEventListener('release', () => { WAKE = null; }); }).catch(() => {});
+}
+function wakeOff() { if (WAKE) { try { WAKE.release(); } catch (e) {} WAKE = null; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeOn(); });
+
+let showSet = false, drag = null, setTab = 'ton', setResume = false;
+function openSet() {
+  if (scene === 'battle' && B && !B.pvp && !res && !paused) { paused = true; setResume = true; }
+  showSet = true;
+}
+function closeSet() {
+  showSet = false; store(); optStore();
+  if (setResume) { setResume = false; if (scene === 'battle' && B && !res) paused = false; }
+}
+// Zahnrad oben links, auf jedem Bildschirm
+function gear(c, x, y, r, col) {
+  c.save(); c.translate(x, y); c.rotate(T * 0.15);
+  c.beginPath();
+  const n = 8;
+  for (let i = 0; i < n * 2; i++) {
+    const a0 = i / (n * 2) * TAU, a1 = (i + 1) / (n * 2) * TAU, rr0 = i % 2 ? r * 0.74 : r;
+    c.arc(0, 0, rr0, a0 + (i % 2 ? 0 : 0.06), a1 - (i % 2 ? 0 : 0.06));
+  }
+  c.closePath(); c.fillStyle = col; c.fill(); c.lineWidth = 3; c.strokeStyle = OL; c.stroke();
+  circ(c, 0, 0, r * 0.32); c.fillStyle = '#4a2f1c'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = OL; c.stroke();
+  c.restore();
+}
+function gearBtn(c) {
+  const x = 14, y = 12, s = 44;
+  const down = press.on && press.x >= x && press.x <= x + s && press.y >= y && press.y <= y + s;
+  rr(c, x, y + 4, s, s, 12); c.fillStyle = OL; c.fill();
+  rr(c, x, y + (down ? 3 : 0), s, s, 12); P(c, '#8a6a4a', 3);
+  gear(c, x + s / 2, y + s / 2 + (down ? 3 : 0), 15, '#e6d3a8');
+  btns.push({x:x - 6, y:y - 6, w:s + 12, h:s + 12, fn:openSet});
+}
 const VOLS = [['master', 'Gesamtlautstärke', 'hit'], ['kampf', 'Waffen und Treffer', 'hit'], ['stimme', 'Schreie und Stimmen', 'voice'], ['schritt', 'Schritte und Hufe', 'march'], ['trommel', 'Truppen-Trommel', 'spawn'],
   ['burg', 'Burg und Katapult', 'boom'], ['menue', 'Münzen und Menü', 'coin'], ['hall', 'Hall (Burghof)', 'bow']];
+function onOff(c, y, on, fn, off) {
+  c.globalAlpha = off ? 0.45 : 1;
+  button(c, 520, y - 20, 120, 40, 'An', on ? '#3f8a30' : '#8a6a4a', off ? null : () => fn(1), {size:20});
+  button(c, 650, y - 20, 120, 40, 'Aus', on ? '#8a6a4a' : '#c0392b', off ? null : () => fn(0), {size:20});
+  c.globalAlpha = 1;
+}
+function setRow(c, y, label, note, on, fn, off) {
+  txt(c, label, 190, y - 6, 22, '#5a3a22', 'left', '#d9c294');
+  if (note) small(c, note, 190, y + 16, '#7a5a3a', 'left', 13);
+  onOff(c, y, on, fn, off);
+}
 function drawSettings(c) {
   btns = [];
   c.fillStyle = 'rgba(20,12,6,.65)'; FULL(c);
-  panel(c, 150, 40, 660, 460);
-  txt(c, 'Einstellungen', W / 2, 80, 42, '#ffe14d');
-  txt(c, 'Ton', 200, 132, 24, '#5a3a22', 'left', '#d9c294');
-  button(c, 470, 112, 120, 40, 'An', save.snd ? '#3f8a30' : '#8a6a4a', () => { save.snd = 1; store(); }, {size:20});
-  button(c, 600, 112, 120, 40, 'Aus', save.snd ? '#8a6a4a' : '#c0392b', () => { save.snd = 0; store(); }, {size:20});
-  VOLS.forEach(([k, label, pv], i) => {
-    const y = 180 + i * 33, sx = 470, sw = 250, v = save.vol[k];
-    c.globalAlpha = save.snd ? 1 : 0.45;
-    small(c, label, 200, y, '#5a3a22', 'left', 17);
-    rr(c, sx, y - 6, sw, 12, 6); P(c, '#6b4426', 2.5);
-    rr(c, sx, y - 6, Math.max(12, sw * v), 12, 6); c.fillStyle = k === 'master' ? '#c0392b' : '#3f8a30'; c.fill();
-    circ(c, sx + sw * v, y, 13); P(c, '#e6d3a8', 3);
-    small(c, Math.round(v * 100) + ' %', 792, y, '#5a3a22', 'right', 16);
-    c.globalAlpha = 1;
-    btns.push({x:sx - 16, y:y - 16, w:sw + 32, h:32, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
-  });
-  button(c, 230, 448, 200, 44, 'Standard', '#8a6a4a', () => { save.vol = defVol(); applyVol(); store(); sfx('spawn'); }, {size:20});
-  button(c, 530, 448, 200, 44, 'Fertig', '#3f8a30', () => { showSet = false; store(); }, {size:22});
+  panel(c, 140, 16, 680, 508);
+  gear(c, 196, 56, 18, '#b8862b');
+  txt(c, 'Einstellungen', 226, 56, 38, '#ffe14d', 'left');
+  [['ton', 'Ton'], ['spiel', 'Spiel'], ['konto', 'Konto']].forEach(([k, l], i) => button(c, 500 + i * 102, 34, 94, 40, l, setTab === k ? '#c0392b' : '#8a6a4a', () => { setTab = k; }, {size:20}));
+  line(c, [164, 92, 796, 92], 'rgba(90,58,34,.35)', 2);
+  if (scene === 'battle' && B && B.pvp && !res) small(c, 'Online-Duell: Der Kampf läuft weiter, solange dieses Fenster offen ist.', W / 2, 106, '#c0392b', 'center', 14);
+  else if (setResume) small(c, 'Der Kampf ist pausiert, solange die Einstellungen offen sind.', W / 2, 106, '#7a5a3a', 'center', 14);
+  if (setTab === 'ton') {
+    txt(c, 'Ton', 190, 138, 24, '#5a3a22', 'left', '#d9c294');
+    onOff(c, 138, save.snd, v => { save.snd = v; store(); });
+    VOLS.forEach(([k, label, pv], i) => {
+      const y = 186 + i * 32, sx = 500, sw = 230, v = save.vol[k];
+      c.globalAlpha = save.snd ? 1 : 0.45;
+      small(c, label, 190, y, '#5a3a22', 'left', 17);
+      rr(c, sx, y - 6, sw, 12, 6); P(c, '#6b4426', 2.5);
+      rr(c, sx, y - 6, Math.max(12, sw * v), 12, 6); c.fillStyle = k === 'master' ? '#c0392b' : '#3f8a30'; c.fill();
+      circ(c, sx + sw * v, y, 13); P(c, '#e6d3a8', 3);
+      small(c, Math.round(v * 100) + ' %', 796, y, '#5a3a22', 'right', 16);
+      c.globalAlpha = 1;
+      btns.push({x:sx - 16, y:y - 16, w:sw + 32, h:32, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
+    });
+    button(c, 220, 462, 200, 44, 'Standard', '#8a6a4a', () => { save.vol = defVol(); applyVol(); store(); sfx('spawn'); }, {size:20});
+  } else if (setTab === 'spiel') {
+    setRow(c, 144, 'Vibration', CAN_VIB ? 'Bei Treffern auf deine Burg, Sieg und Niederlage' : 'Dieses Gerät oder dieser Browser kann nicht vibrieren (z. B. iPhone)', OPT.vib && CAN_VIB, v => { OPT.vib = v; optStore(); if (v) vibe('abil'); }, !CAN_VIB);
+    setRow(c, 208, 'Burgen wackeln', 'Burg zittert bei Treffern', OPT.shake, v => { OPT.shake = v; optStore(); });
+    setRow(c, 272, 'Grafik: volle Qualität', 'Aus = Akku sparen (weniger Effekte, 30 Bilder/s)', OPT.gfx, v => { OPT.gfx = v; optStore(); resize(); });
+    const canWake = !!navigator.wakeLock;
+    setRow(c, 336, 'Bildschirm bleibt an', canWake ? 'Handy schaltet den Bildschirm beim Spielen nicht ab' : 'Wird von diesem Browser nicht unterstützt', OPT.wake && canWake, v => { OPT.wake = v; optStore(); if (v) wakeOn(); else wakeOff(); }, !canWake);
+    const de = document.documentElement, canFull = !!(de.requestFullscreen || de.webkitRequestFullscreen), isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    txt(c, 'Vollbild', 190, 394, 22, '#5a3a22', 'left', '#d9c294');
+    small(c, canFull ? 'Ohne Browserleiste spielen' : 'iPhone: in Safari «Teilen» → «Zum Home-Bildschirm»', 190, 416, '#7a5a3a', 'left', 13);
+    if (canFull) button(c, 520, 380, 250, 40, isFull ? 'Vollbild beenden' : 'Vollbild starten', '#2f7de1', () => { if (isFull) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } else goFull(); }, {size:20});
+    small(c, 'Sprache: Deutsch (weitere Sprachen folgen)', 190, 450, '#7a5a3a', 'left', 13);
+  } else {
+    const logged = !!NET.uid;
+    txt(c, 'Konto', 190, 144, 24, '#5a3a22', 'left', '#d9c294');
+    small(c, logged ? 'Angemeldet als ' + shortName(FB ? ACC.user : NET.me) : 'Nicht angemeldet', 190, 176, '#2a1a12', 'left', 17);
+    small(c, logged ? (NET.cloud === 'ok' ? 'Dein Fortschritt wird im Konto gespeichert.' : NET.cloud === 'fehler' ? 'Konto gerade nicht erreichbar, Fortschritt bleibt auf diesem Gerät.' : 'Konto wird geladen …') : 'Fortschritt nur auf diesem Gerät. Mit Konto spielst du auf jedem Gerät weiter.', 190, 200, '#7a5a3a', 'left', 14);
+    if (FB) button(c, 190, 222, 250, 44, logged ? 'Mein Konto' : 'Anmelden', logged ? '#3f8a30' : '#c0392b', () => { closeSet(); accMenu(); }, {size:22});
+    if (FB || NET.p2p) small(c, 'Spielername im Duell: ' + shortName(p2pName()), 190, 290, '#5a3a22', 'left', 15);
+    txt(c, 'Spiel', 190, 334, 24, '#5a3a22', 'left', '#d9c294');
+    small(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga · ' + save.kronen + ' Kronen', 190, 362, '#2a1a12', 'left', 15);
+    small(c, 'CastleRun II · Töne: freie Aufnahmen (CC0) und eigene Klangsynthese', 190, 390, '#7a5a3a', 'left', 13);
+    small(c, 'Ton-Einstellungen werden mit dem Konto gespeichert,', 190, 412, '#7a5a3a', 'left', 13);
+    small(c, 'die Spiel-Optionen nur auf diesem Gerät.', 190, 430, '#7a5a3a', 'left', 13);
+  }
+  button(c, 540, 462, 200, 44, 'Fertig', '#3f8a30', closeSet, {size:22});
 }
 
 // ---------- Rahmen, Eingabe, Schleife ----------
 function resize() {
   const vw = window.innerWidth, vh = window.innerHeight;
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = OPT.gfx ? Math.min(2, window.devicePixelRatio || 1) : 1;
   scale = Math.min(vw / W, vh / H);
   EX = Math.min(320, Math.max(0, (vw / scale - W) / 2)); EY = Math.min(200, Math.max(0, (vh / scale - H) / 2));
   const cw = (W + 2 * EX) * scale, ch = (H + 2 * EY) * scale;
@@ -1889,7 +2225,7 @@ function resize() {
 }
 function toLogical(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * (W + 2 * EX) - EX, (e.clientY - r.top) / r.height * (H + 2 * EY) - EY]; }
 cv.addEventListener('pointerdown', e => {
-  e.preventDefault();
+  e.preventDefault(); wakeOn();
   if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (er) {} }
   if (AC && AC.state === 'suspended') AC.resume();
   const [x, y] = toLogical(e); press.x = x; press.y = y; press.on = true;
@@ -1899,11 +2235,14 @@ window.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = 
 window.addEventListener('pointerup', () => { press.on = false; if (drag) { const pv = drag.preview; drag = null; store(); if (pv) sfx(pv); } });
 window.addEventListener('keydown', e => {
   if (DLG.classList.contains('on')) return;
+  if (showSet) { if (e.key === 'Escape') closeSet(); return; }
+  if (TUT && TUT.i < 3) return; // Tutorial-Schritte im Kampf: nur getippt
   if (scene === 'battle' && B && !res) {
+    if ((e.key === 'p' || e.key === 'Escape') && !B.pvp) paused = !paused;
+    if (cdHold(B)) return; // Startsignal läuft
     const n = parseInt(e.key, 10), dk = B.deck || []; if (n >= 1 && n <= 8 && dk[n - 1]) { if (e.shiftKey) B.useSkill(dk[n - 1]); else B.buy(dk[n - 1]); }
     const qi = 'qwertzui'.indexOf(e.key); if (qi >= 0 && dk[qi]) B.useSkill(dk[qi]);
     if (e.key === ' ') B.useAbil();
-    if ((e.key === 'p' || e.key === 'Escape') && !B.pvp) paused = !paused;
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
@@ -2145,7 +2484,7 @@ function sceneTop(c, dt) {
 }
 // ---- Admin: Einstellungen in config/game (lesen alle, schreiben nur die Admin-Konto-ID laut Firestore-Regel) ----
 const CFG_URL = () => FSB() + 'config/game';
-const CFG_NUM = {rk:[70, 150, 5], gold:[50, 500, 50], kr:[50, 500, 50]};
+const CFG_NUM = {rk:[50, 200, 5], fz:[50, 200, 10], gold:[50, 500, 50], kr:[50, 500, 50]};
 function cfgApply(o) {
   for (const k in CFG_NUM) if (typeof o[k] === 'number') CFG[k] = Math.max(CFG_NUM[k][0], Math.min(CFG_NUM[k][1], o[k]));
   CFG.chest = o.chest ? 1 : 0; CFG.msg = String(o.msg || '').slice(0, 90); CFG.hide = String(o.hide || ''); CFG.admin = String(o.admin || '');
@@ -2158,7 +2497,7 @@ function cfgEvent() {
   const a = [];
   if (CFG.gold > 100) a.push('Event: ' + (CFG.gold / 100) + '× Gold');
   if (CFG.kr > 100) a.push((a.length ? '' : 'Event: ') + (CFG.kr / 100) + '× Kronen');
-  if (CFG.chest) a.push((a.length ? '' : 'Event: ') + '2 Truhen pro Ranglistensieg');
+  if (CFG.chest) a.push((a.length ? '' : 'Event: ') + 'Truhen-Balken lädt doppelt so schnell');
   return a.join(' · ');
 }
 let ADM = null, admTaps = [];
@@ -2170,7 +2509,7 @@ function openAdmin() {
 function admRule() { return "match /config/{doc} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == '" + (NET.uid || 'DEINE-KONTO-ID') + "';\n}"; }
 async function admSave() {
   const d = ADM.d; ADM.st = 'speichern';
-  const body = toF({rk:d.rk, gold:d.gold, kr:d.kr, chest:d.chest ? 1 : 0, msg:d.msg || '', hide:d.hide || '', admin:NET.uid, at:Date.now()});
+  const body = toF({rk:d.rk, fz:d.fz, gold:d.gold, kr:d.kr, chest:d.chest ? 1 : 0, msg:d.msg || '', hide:d.hide || '', admin:NET.uid, at:Date.now()});
   try { await fsReq('PATCH', CFG_URL(), body); cfgApply(fromF(body)); ADM.st = 'ok'; sfx('buy'); }
   catch (e) { ADM.st = e.status === 403 ? 'verboten' : 'fehler'; }
 }
@@ -2186,27 +2525,28 @@ function sceneAdmin(c, dt) {
   const d = ADM.d, x0 = W / 2 - 330;
   panel(c, x0, 66, 660, 400);
   const rowNum = (i, k, label, fmt) => {
-    const y = 100 + i * 50, [mn, mx, st] = CFG_NUM[k];
+    const y = 96 + i * 44, [mn, mx, st] = CFG_NUM[k];
     small(c, label, x0 + 30, y, '#5a3a22', 'left', 18);
     button(c, x0 + 400, y - 18, 50, 36, '−', '#8a6a4a', () => { d[k] = Math.max(mn, d[k] - st); ADM.st = ''; }, {size:24, off:d[k] <= mn});
     txt(c, fmt(d[k]), x0 + 515, y + 1, 22, '#2f7de1', 'center', '#d9c294');
     button(c, x0 + 580, y - 18, 50, 36, '+', '#8a6a4a', () => { d[k] = Math.min(mx, d[k] + st); ADM.st = ''; }, {size:24, off:d[k] >= mx});
   };
   rowNum(0, 'rk', 'Ranglisten-Bots (Stärke)', v => v + ' %');
-  rowNum(1, 'gold', 'Gold-Belohnung', v => (v / 100) + '×');
-  rowNum(2, 'kr', 'Kronen-Belohnung', v => (v / 100) + '×');
-  small(c, 'Truhen-Event (2 Truhen pro Sieg)', x0 + 30, 250, '#5a3a22', 'left', 18);
-  button(c, x0 + 400, 232, 110, 36, 'An', d.chest ? '#3f8a30' : '#8a6a4a', () => { d.chest = 1; ADM.st = ''; }, {size:20});
-  button(c, x0 + 520, 232, 110, 36, 'Aus', d.chest ? '#8a6a4a' : '#c0392b', () => { d.chest = 0; ADM.st = ''; }, {size:20});
-  small(c, 'Nachricht im Hauptmenü', x0 + 30, 300, '#5a3a22', 'left', 18);
-  small(c, d.msg ? '«' + (d.msg.length > 34 ? d.msg.slice(0, 33) + '…' : d.msg) + '»' : '(keine)', x0 + 30, 322, '#8a6a4a', 'left', 14);
-  button(c, x0 + 400, 282, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Nachricht im Hauptmenü', ok:'Übernehmen', note:'Leer lassen = keine Nachricht.',
+  rowNum(1, 'fz', 'Feldzug-Gegner (Stärke)', v => v + ' %');
+  rowNum(2, 'gold', 'Gold-Belohnung', v => (v / 100) + '×');
+  rowNum(3, 'kr', 'Kronen-Belohnung', v => (v / 100) + '×');
+  small(c, 'Truhen-Event (Balken lädt doppelt)', x0 + 30, 272, '#5a3a22', 'left', 18);
+  button(c, x0 + 400, 254, 110, 36, 'An', d.chest ? '#3f8a30' : '#8a6a4a', () => { d.chest = 1; ADM.st = ''; }, {size:20});
+  button(c, x0 + 520, 254, 110, 36, 'Aus', d.chest ? '#8a6a4a' : '#c0392b', () => { d.chest = 0; ADM.st = ''; }, {size:20});
+  small(c, 'Nachricht im Hauptmenü', x0 + 30, 314, '#5a3a22', 'left', 18);
+  small(c, d.msg ? '«' + (d.msg.length > 34 ? d.msg.slice(0, 33) + '…' : d.msg) + '»' : '(keine)', x0 + 30, 334, '#8a6a4a', 'left', 14);
+  button(c, x0 + 400, 296, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Nachricht im Hauptmenü', ok:'Übernehmen', note:'Leer lassen = keine Nachricht.',
     fields:[{k:'m', label:'Text (max. 90 Zeichen)', value:d.msg, max:90}], submit:v => { d.msg = v.m.trim(); ADM.st = ''; return null; }}), {size:20});
-  small(c, 'In der Bestenliste ausblenden', x0 + 30, 360, '#5a3a22', 'left', 18);
+  small(c, 'In der Bestenliste ausblenden', x0 + 30, 362, '#5a3a22', 'left', 18);
   small(c, d.hide ? (d.hide.length > 36 ? d.hide.slice(0, 35) + '…' : d.hide) : '(niemand)', x0 + 30, 382, '#8a6a4a', 'left', 14);
-  button(c, x0 + 400, 342, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Spieler ausblenden', ok:'Übernehmen', note:'Spielernamen mit Komma trennen.',
+  button(c, x0 + 400, 344, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Spieler ausblenden', ok:'Übernehmen', note:'Spielernamen mit Komma trennen.',
     fields:[{k:'h', label:'Namen', value:d.hide, max:400}], submit:v => { d.hide = v.h.trim(); ADM.st = ''; return null; }}), {size:20});
-  button(c, x0 + 30, 410, 200, 40, 'Standard', '#8a6a4a', () => { Object.assign(d, {rk:100, gold:100, kr:100, chest:0}); ADM.st = ''; }, {size:20});
+  button(c, x0 + 30, 410, 200, 40, 'Standard', '#8a6a4a', () => { Object.assign(d, {rk:100, fz:100, gold:100, kr:100, chest:0}); ADM.st = ''; }, {size:20});
   const stx = {speichern:['Wird gespeichert …', '#5a3a22'], ok:['Gespeichert. Gilt für alle Spieler (spätestens nach 5 Minuten).', '#3f8a30'],
     verboten:['Keine Berechtigung: die Firebase-Regel für dein Konto fehlt noch.', '#c0392b'], fehler:['Speichern fehlgeschlagen. Später nochmals versuchen.', '#c0392b']}[ADM.st];
   if (stx) wrapText(c, stx[0], x0 + 440, 422, 380, 16, stx[1], 14, 'center');
@@ -2330,8 +2670,8 @@ function startMatchRelay(role, code, otherUid) {
   if (NET.match) return;
   if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} NET.peer = null; }
   NET.hosting = false; NET.joining = false;
-  NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner'; NET.oppUid = otherUid;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0; rvReset();
   const R = {theirs:null, mine:{}, relay:true, dirty:true, alive:true, lastAt:0, busy:false};
   const tick = async () => {
     if (!R.alive) return;
@@ -2379,12 +2719,12 @@ function skillBadge(c, b, k, x, y) {
   circ(c, x, y, r); P(c, ready ? '#e0442f' : '#5a3a22', 2.5);
   if (cd > 0) { c.beginPath(); c.moveTo(x, y); c.arc(x, y, r - 2, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - Math.min(1, cd / full))); c.closePath(); c.fillStyle = 'rgba(255,207,51,.4)'; c.fill(); }
   skillIcon(c, x, y, 10, ready ? '#ffe14d' : has ? '#b29f7c' : '#7d6a58');
-  if (has) btns.push({x:x - 20, y:y - 20, w:42, h:42, fn:() => { if (!b.useSkill(k) && cd > 0) toast = {s:SKILLS[k].n + ' lädt noch ' + Math.ceil(cd) + ' s.', t:1.5}; }});
+  if (has) btns.push({x:x - 20, y:y - 20, w:42, h:42, fn:() => { if (cdHold(b)) return; if (!b.useSkill(k) && cd > 0) toast = {s:SKILLS[k].n + ' lädt noch ' + Math.ceil(cd) + ' s.', t:1.5}; }});
 }
 let kSel = 'bauer', kTab = 'baum', kMsg = null;
 function sceneKrieger(c, dt) {
   drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.5)'; FULL(c);
-  txt(c, 'Krieger', 166, 32, 40, '#ffe14d');
+  txt(c, 'Fähigkeitsbaum', 190, 32, 40, '#ffe14d');
   goldBadge(c, W - 166, 8);
   ORDER.forEach((k, i) => {
     const x = 14 + (i % 2) * 158, y = 62 + ((i / 2) | 0) * 80, w = 152, h = 74, sel = k === kSel, inDeck = save.deck.includes(k);
@@ -2431,7 +2771,7 @@ function sceneKrieger(c, dt) {
         txt(c, (ni === 2 ? '★ ' : '') + nd.n, x + 15, y + 13, 15, ni === 2 ? '#c0392b' : '#5a3a22', 'left', r ? '#f6e0a0' : can ? '#f6ecd2' : '#b5a68a');
         for (let j = 0; j < mx; j++) { circ(c, x + w - 11 - j * 13, y + 12, 5); P(c, j < r ? br.c : '#e6d3a8', 1.5); }
         wrapText(c, nd.d, x + 15, y + 29, w - 22, 12, '#5a3a22', 11);
-        if (can) btns.push({x, y, w, h, fn:() => { a[idx]++; store(); sfx('buy'); }});
+        reg('node_' + k + '_' + idx, {x, y, w, h, fn:can ? () => { a[idx]++; store(); sfx('buy'); } : null});
       });
     });
     small(c, 'Stufe ' + lv + ': ' + pts + ' von ' + SP + ' Punkten, frei ' + left + (lv < UMAX ? ' · nächster Punkt auf Stufe ' + (pts * 2 + 2) : ' · alle Punkte!') + ' · ★ braucht 3 im Ast', 344, 450, left ? '#3f8a30' : '#5a3a22', 'left', 12);
@@ -2456,21 +2796,22 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: eigenes Duell-Deck (im Online-Menü), alle Stufe 10.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 
 // ----- Rangliste -----
-const CHEST_COL = ['#a8703a', '#c0843a', '#cfd8e0', '#f2c230', '#7fe4f8', '#d070f0'];
+const CHEST_COL = ['#a8703a', '#a9a398', '#c0843a', '#8a9cae', '#cfd8e0', '#f2c230', '#9ff0d4', '#7fe4f8', '#f0705a', '#d070f0'];
 function leagueEmblem(c, x, y, li, s) {
   const L = LEAGUES[li];
   c.save(); c.translate(x, y); c.scale(s, s);
-  if (li >= 4) burst(c, 0, 4, 70, 12, L.c + '66');
+  if (li >= 6) burst(c, 0, 4, 70, 12, L.c + '66');
   c.beginPath(); c.moveTo(-42, -46); c.lineTo(42, -46); c.lineTo(42, 6); c.quadraticCurveTo(38, 40, 0, 58); c.quadraticCurveTo(-38, 40, -42, 6); c.closePath(); P(c, L.c, 4);
   c.beginPath(); c.moveTo(-30, -35); c.lineTo(30, -35); c.lineTo(30, 4); c.quadraticCurveTo(27, 30, 0, 44); c.quadraticCurveTo(-27, 30, -30, 4); c.closePath(); P(c, '#3a2a22', 2.5);
   for (const sd of [-1, 1]) { c.save(); c.translate(sd * 14, 26); c.rotate(-sd * 0.7); c.scale(1.2, 1.2); sword(34)(c); c.restore(); }
-  if (li >= 3) crown(c, 0, -56, 1.6);
-  if (li >= 4) { poly(c, [0, -18, 10, -6, 0, 8, -10, -6]); P(c, '#bff4ff', 2); }
+  if (li >= 5) crown(c, 0, -56, 1.6);
+  if (li >= 7) { poly(c, [0, -18, 10, -6, 0, 8, -10, -6]); P(c, li >= 8 ? '#ffd0f0' : '#bff4ff', 2); }
+  if (li < 5) for (let i = 0; i <= li; i++) star(c, (i - li / 2) * 12, -16, 5, '#fff'); // Sterne für die unteren Ligen
   c.restore();
 }
 function chestIcon(c, x, y, s, tier, lid, shake) {
@@ -2485,15 +2826,37 @@ function chestIcon(c, x, y, s, tier, lid, shake) {
   for (const xx of [18, 122]) { c.beginPath(); c.moveTo(xx - 8, 0); c.lineTo(xx + 8, 0); c.lineTo(xx + 8, -30 + Math.abs(xx - 70) * 0.18); c.lineTo(xx - 8, -30 + Math.abs(xx - 70) * 0.18); c.closePath(); P(c, band, 3); }
   c.restore();
   if (!lid) { rr(c, -13, -26, 26, 28, 5); P(c, band, 3); rr(c, -3, -16, 6, 10, 2); c.fillStyle = OL; c.fill(); }
-  if (tier >= 4) for (let i = 0; i < 3; i++) { const q = (T * 0.8 + i / 3) % 1; c.globalAlpha = Math.sin(q * Math.PI); star(c, -60 + i * 60, -40 - q * 20, 6, '#fff'); c.globalAlpha = 1; }
+  if (tier >= 6) for (let i = 0; i < 3; i++) { const q = (T * 0.8 + i / 3) % 1; c.globalAlpha = Math.sin(q * Math.PI); star(c, -60 + i * 60, -40 - q * 20, 6, '#fff'); c.globalAlpha = 1; }
   c.restore();
 }
 let rkMsg = null, SR = null;
 function myAvgPts() { const d = rankedDeck(save); return Math.ceil(d.reduce((n, k) => n + trUsed(save.tr[k] || trNew()), 0) / d.length); }
-function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts()), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
+function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts(), rankedAvgLv(save)), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
 function startRanked(bot) {
-  B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle';
-  toast = {s:'Rangliste: Alle Krieger Stufe 10. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
+  B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle'; startSig(B);
+  toast = {s:'Rangliste: Deine Krieger kämpfen mit ihrer eigenen Stufe. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
+}
+// Ligen-Leiter: alle 10 Ligen nebeneinander, die aktuelle gross, erreichte farbig, noch offene grau
+function leagueLadder(c, x, y, li, best) {
+  const n = LEAGUES.length, step = 41, x0 = x - step * (n - 1) / 2, top = league(best || 0);
+  line(c, [x0, y, x0 + step * (n - 1), y], '#3a2a22', 4);
+  line(c, [x0, y, x0 + step * li, y], LEAGUES[li].c, 4);
+  for (let i = 0; i < n; i++) {
+    const cx = x0 + i * step, on = i === li;
+    if (on) { circ(c, cx, y, 20); c.fillStyle = 'rgba(255,225,77,.55)'; c.fill(); }
+    c.globalAlpha = i <= top ? 1 : 0.35;
+    leagueEmblem(c, cx, y - 1, i, on ? 0.27 : 0.2);
+    c.globalAlpha = 1;
+    small(c, LEAGUES[i].n, cx, y + (on ? 26 : 22), on ? '#8f2114' : i <= top ? '#5a3a22' : '#9a8a7a', 'center', on ? 12 : 10);
+  }
+}
+// Truhen-Balken: jedes Ranglisten-Spiel lädt ihn, voll = Truhe der aktuellen Liga
+function chestBar(c, x, y, w, v, li, glow) {
+  const q = Math.max(0, Math.min(1, v / CB_FULL));
+  rr(c, x, y, w, 16, 8); P(c, '#3a2a22', 2);
+  if (q > 0) { rr(c, x + 2, y + 2, Math.max(12, (w - 4) * q), 12, 6); c.fillStyle = glow ? '#ffe14d' : CHEST_COL[li] || '#f2c230'; c.fill(); }
+  for (let i = 1; i < 3; i++) line(c, [x + w * i * CB_WIN / CB_FULL, y + 3, x + w * i * CB_WIN / CB_FULL, y + 13], 'rgba(58,42,34,.35)', 1.5);
+  txt(c, Math.round(v) + ' / ' + CB_FULL, x + w / 2, y + 9, 12, '#fff', 'center', '#2a1a12');
 }
 function sceneRanked(c, dt) {
   const sc = seasonCheck(save, Date.now()); if (sc !== null || !save.rk.season) store();
@@ -2503,16 +2866,17 @@ function sceneRanked(c, dt) {
   goldBadge(c, W - 166, 8);
   const rk = save.rk, li = league(rk.rp), L = LEAGUES[li], nx = LEAGUES[li + 1];
   panel(c, 30, 62, 430, 392);
-  leagueEmblem(c, 245, 140, li, 1.05);
-  txt(c, L.n + '-Liga', 245, 226, 36, L.c);
-  txt(c, rk.rp + ' Punkte', 245, 262, 26, '#5a3a22', 'center', '#d9c294');
+  leagueLadder(c, 245, 104, li, rk.best);
+  leagueEmblem(c, 245, 196, li, 0.68);
+  txt(c, L.n + '-Liga', 245, 258, 32, L.c);
+  txt(c, rk.rp + ' Punkte', 245, 288, 22, '#5a3a22', 'center', '#d9c294');
   const r = nx ? (rk.rp - L.min) / (nx.min - L.min) : 1;
-  rr(c, 70, 284, 350, 18, 9); P(c, '#3a2a22', 2); rr(c, 72, 286, 346 * Math.max(0.03, Math.min(1, r)), 14, 7); c.fillStyle = L.c; c.fill();
-  small(c, nx ? 'Noch ' + (nx.min - rk.rp) + ' Punkte bis ' + nx.n : 'Höchste Liga erreicht!', 245, 318, '#5a3a22');
-  small(c, rk.w + ' Siege · ' + rk.l + ' Niederlagen' + (rk.streak > 1 ? ' · Siegesserie ' + rk.streak : ''), 245, 342, '#5a3a22');
-  small(c, 'Bestwert: ' + rk.best + ' Punkte · Saison-Bestwert: ' + (rk.sbest || 0), 245, 364, '#8a6a4a', 'center', 13);
+  rr(c, 70, 302, 350, 16, 8); P(c, '#3a2a22', 2); rr(c, 72, 304, 346 * Math.max(0.03, Math.min(1, r)), 12, 6); c.fillStyle = L.c; c.fill();
+  small(c, nx ? 'Noch ' + (nx.min - rk.rp) + ' Punkte bis ' + nx.n + ' (Liga ' + (li + 2) + ' von ' + LEAGUES.length + ')' : 'Höchste Liga erreicht!', 245, 332, '#5a3a22', 'center', 14);
+  small(c, rk.w + ' Siege · ' + rk.l + ' Niederlagen' + (rk.streak > 1 ? ' · Siegesserie ' + rk.streak : ''), 245, 352, '#5a3a22', 'center', 14);
+  small(c, 'Bestwert: ' + rk.best + ' Punkte · Saison-Bestwert: ' + (rk.sbest || 0), 245, 372, '#8a6a4a', 'center', 13);
   const now = Date.now(), days = Math.max(0, Math.ceil((seasonEnds(now) - now) / 864e5));
-  small(c, 'Saison ' + seasonOf(now) + ' · endet in ' + days + (days === 1 ? ' Tag' : ' Tagen'), 245, 396, '#7a2fb0', 'center', 16);
+  small(c, 'Saison ' + seasonOf(now) + ' · endet in ' + days + (days === 1 ? ' Tag' : ' Tagen'), 245, 398, '#7a2fb0', 'center', 15);
   wrapText(c, 'Am Saisonende gibt es Gold, Truhen und einen Titel je nach bester Liga, danach werden die Punkte halbiert.', 245, 420, 380, 14, '#8a6a4a', 12, 'center');
   panel(c, 490, 62, 440, 392);
   txt(c, 'Dein Ranglisten-Deck', 710, 86, 22, '#5a3a22', 'center', '#d9c294');
@@ -2522,18 +2886,20 @@ function sceneRanked(c, dt) {
     c.save(); rr(c, x + 2, y + 2, 92, 68, 8); c.clip();
     drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 48 - (k === 'drache' ? 6 : 0), y + 64, big ? 0.46 : 0.64);
     c.restore();
+    circ(c, x + 82, y + 14, 11); P(c, '#2f7de1', 2); txt(c, String(save.ul[k] || 1), x + 82, y + 15, 13, '#fff');
   });
   button(c, 506, 270, 200, 40, 'Deck und Skins', '#b8862b', () => go('krieger'), {size:19});
   button(c, 714, 270, 200, 40, 'Burg und Titel', '#7a2fb0', () => go('pracht'), {size:19});
-  if (save.ti) titleTag(c, 44, 82, save.ti, 14, 'left');
-  chestIcon(c, 560, 350, 0.42, li, 0, 0);
-  txt(c, 'Truhen: ' + save.chests.length, 610, 338, 24, '#5a3a22', 'left', '#d9c294');
-  small(c, 'Jeder Sieg = 1 Truhe: Gold, Kronen, Skin', 610, 356, '#8a6a4a', 'left', 12);
-  small(c, pityLeft(save) === 1 ? 'Nächste Truhe garantiert Episch!' : 'Garantie: spätestens in ' + pityLeft(save) + ' Truhen Episch', 610, 372, '#7a2fb0', 'left', 12);
+  if (save.ti) titleTag(c, 44, 70, save.ti, 13, 'left');
+  chestIcon(c, 548, 350, 0.42, li, 0, 0);
+  txt(c, 'Truhen: ' + save.chests.length, 600, 326, 22, '#5a3a22', 'left', '#d9c294');
+  chestBar(c, 600, 338, 310, save.cb || 0, li);
+  small(c, 'Sieg +' + CB_WIN + ' · Niederlage +' + CB_LOSS + (CFG.chest ? ' (Event: doppelt)' : '') + ' · voll = ' + CHEST[li], 600, 364, '#8a6a4a', 'left', 12);
+  small(c, pityLeft(save) === 1 ? 'Nächste Truhe garantiert Episch!' : 'Garantie: spätestens in ' + pityLeft(save) + ' Truhen Episch', 600, 378, '#7a2fb0', 'left', 12);
   button(c, 506, 384, 200, 44, save.chests.length ? 'Truhe öffnen' : 'Keine Truhe', '#3f8a30', () => openChestScene('ranked'), {size:20, off:!save.chests.length});
   button(c, 716, 384, 198, 44, '', '#2f7de1', () => { save.gold -= CHEST_PRICE; addChest(save, li); store(); sfx('buy'); }, {off:save.gold < CHEST_PRICE});
   coin(c, 760, 406, 10); txt(c, 'Kaufen ' + CHEST_PRICE, 776, 407, 20, '#fff', 'left');
-  small(c, 'Gleiche Grundwerte (Stufe 10) und Burg, aber deine Skillbäume zählen: Leveln lohnt sich. Gegner sind Bots, die mit deiner Liga stärker werden.', W / 2, 466, '#e6d3a8', 'center', 12);
+  small(c, 'Deine Krieger kämpfen mit eigener Stufe und Skillbaum, die Burg ist für beide gleich. Bots wachsen mit der Liga, ab Silber auch etwas über deinen Stufen-Schnitt.', W / 2, 466, '#e6d3a8', 'center', 12);
   button(c, W / 2 - 150, 478, 300, 56, 'Kampf suchen', '#c0392b', startSearch, {size:30});
   button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   if (rkMsg && (rkMsg.t -= dt) > 0) { panel(c, W / 2 - 340, 200, 680, 54, '#e6d3a8'); txt(c, rkMsg.s, W / 2, 228, 19, '#7a2fb0'); }
@@ -2571,11 +2937,15 @@ function drawResultRanked(c) {
   else if (res.li < res.li0) txt(c, 'Abstieg in die ' + L.n + '-Liga', W / 2, 252, 24, '#c0392b', 'center', '#d9c294');
   coin(c, W / 2 - 130, 290, 13); txt(c, '+' + res.gold + ' Gold', W / 2 - 110, 291, 26, '#ffe14d', 'left');
   crown(c, W / 2 + 50, 290, 1.1); txt(c, '+' + res.kr + ' Kronen', W / 2 + 72, 291, 26, '#ffe14d', 'left');
-  if (res.chest >= 0) { chestIcon(c, W / 2 - 90, 346, 0.34, res.chest, 0, 0); txt(c, (CFG.chest ? '2 × ' : '') + CHEST[res.chest] + ' erhalten!', W / 2 - 50, 346, 24, '#2f7de1', 'left', '#d9c294'); }
-  else small(c, 'Kein Problem: Bei der Niederlage verlierst du nur wenige Punkte.', W / 2, 346, '#5a3a22');
+  // Truhen-Balken läuft vom alten zum neuen Stand; ist er voll geworden, gibt es die Truhe der aktuellen Liga
+  const at = Math.min(1, Math.max(0, (T - (res.t0 || 0) - 0.3) / 1.2)), shown = res.cb0 + res.add * at, full = res.nch && shown >= CB_FULL;
+  chestIcon(c, W / 2 - 200, 352, 0.3, res.li, full ? 0.4 : 0, full && at < 1 ? 3 : 0);
+  chestBar(c, W / 2 - 160, 330, 320, full ? (at >= 1 ? res.cb : CB_FULL) : shown % CB_FULL, res.li, full);
+  if (res.nch) txt(c, (res.nch > 1 ? res.nch + ' × ' : '') + CHEST[res.chest] + ' erhalten!', W / 2, 366, 22, '#2f7de1', 'center', '#d9c294');
+  else small(c, 'Truhen-Balken +' + res.add + (res.win ? '' : ' · Bei der Niederlage verlierst du nur wenige Punkte.'), W / 2, 366, '#5a3a22', 'center', 14);
   button(c, W / 2 - 230, 396, 140, 58, 'Rangliste', '#8a6a4a', () => go('ranked'), {size:22});
   if (save.chests.length) button(c, W / 2 - 75, 396, 150, 58, 'Truhe öffnen', '#3f8a30', () => openChestScene('ranked'), {size:22});
-  else button(c, W / 2 - 75, 396, 150, 58, 'Krieger', '#b8862b', () => go('krieger'), {size:22});
+  else button(c, W / 2 - 75, 396, 150, 58, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20});
   button(c, W / 2 + 90, 396, 140, 58, 'Nächster', '#c0392b', startSearch, {size:24});
 }
 let CH = null, chestBack = 'ranked';
@@ -2592,7 +2962,7 @@ function sceneChest(c, dt) {
     chestIcon(c, W / 2, 290 + Math.sin(T * 2) * 4, 1.5, tier, 0, Math.sin(T * 9) > 0.93 ? 4 : 0);
     txt(c, 'Tippen zum Öffnen', W / 2, 430, 30, '#fff');
     small(c, 'Chancen: ' + chestOdds(tier).map((p, i) => RAR[i] + ' ' + (Math.round(p * 1000) / 10) + ' %').join(' · '), W / 2, 466, '#e6d3a8', 'center', 13);
-    small(c, 'Inhalt: Gold, ' + CHEST_KR[tier] + ' Kronen und ' + (tier >= 4 ? 'ein Krieger-Skin oder Burg-Skin' : 'ein Krieger-Skin'), W / 2, 486, '#e6d3a8', 'center', 13);
+    small(c, 'Inhalt: Gold, ' + CHEST_KR[tier] + ' Kronen und ' + (CASTLE_CH[tier] ? 'ein Krieger-Skin oder Burg-Skin' : 'ein Krieger-Skin'), W / 2, 486, '#e6d3a8', 'center', 13);
     small(c, pityLeft(save) === 1 ? 'Diese Truhe ist garantiert mindestens Episch!' : 'Garantie: spätestens in ' + pityLeft(save) + ' Truhen mindestens Episch', W / 2, 506, pityLeft(save) === 1 ? '#ffb02e' : '#b9a6d0', 'center', 13);
     btns.push({x:-EX, y:-EY, w:W + 2 * EX, h:H + 2 * EY, fn:() => { CH.ph = 1; CH.t = 0; sfx('chest'); }});
     button(c, 20, 478, 150, 50, 'Später', '#8a6a4a', () => go(chestBack), {size:22});
@@ -2646,19 +3016,20 @@ function scenePracht(c, dt) {
     small(c, on ? 'Aktiv' : own ? 'Tippen' : RAR[o.r], x + w / 2, y + 186, on ? '#3f8a30' : own ? '#8a6a4a' : RAR_COL[o.r], 'center', 12);
     if (own && !on) btns.push({x, y, w, h, fn:() => { save.cs = o.id; store(); sfx('buy'); }});
   });
-  wrapText(c, 'Burg-Skins gibt es nur in Diamanttruhen (10 %) und Legendentruhen (18 %). Sie sind rein optisch und auch im Duell und in der Rangliste zu sehen.', 300, 322, 520, 17, '#5a3a22', 14, 'center');
+  wrapText(c, 'Burg-Skins gibt es nur in Platin- (5 %), Diamant- (10 %), Meister- (14 %) und Legendentruhen (18 %). Rein optisch, auch im Duell sichtbar.', 300, 322, 520, 17, '#5a3a22', 14, 'center');
   const pl = pityLeft(save), pr = (PITY - pl) / (PITY - 1);
   txt(c, 'Garantie', 300, 370, 20, '#7a2fb0', 'center', '#d9c294');
   rr(c, 90, 386, 420, 18, 9); P(c, '#3a2a22', 2); rr(c, 92, 388, 416 * Math.max(0.03, Math.min(1, pr)), 14, 7); c.fillStyle = '#b45ee0'; c.fill();
   small(c, pl === 1 ? 'Die nächste Truhe ist garantiert mindestens Episch!' : 'Spätestens in ' + pl + ' Truhen gibt es mindestens Episch.', 300, 420, '#5a3a22', 'center', 14);
-  small(c, 'Kronen je Truhe: ' + CHEST.map((n, i) => n.replace('truhe', '') + ' ' + CHEST_KR[i]).join(' · '), 300, 444, '#8a6a4a', 'center', 12);
+  small(c, 'Kronen je Truhe: ' + LEAGUES.map((L, i) => L.n + ' ' + CHEST_KR[i]).slice(0, 5).join(' · '), 300, 440, '#8a6a4a', 'center', 11);
+  small(c, LEAGUES.map((L, i) => L.n + ' ' + CHEST_KR[i]).slice(5).join(' · '), 300, 454, '#8a6a4a', 'center', 11);
   panel(c, 600, 62, 340, 404);
   txt(c, 'Titel', 770, 86, 24, '#5a3a22', 'center', '#d9c294');
   const tis = (save.tis || []).slice().sort((a, b) => titleLi(b) - titleLi(a) || +b.split('-')[1] - +a.split('-')[1]);
   if (!tis.length) {
     const now = Date.now(), days = Math.max(0, Math.ceil((seasonEnds(now) - now) / 864e5));
     wrapText(c, 'Noch keine Titel. Am Saisonende bekommst du einen Titel für deine beste Liga, zum Beispiel «Legende S' + seasonOf(now) + '». Er erscheint neben deinem Namen in der Bestenliste und im Duell.', 770, 150, 300, 20, '#5a3a22', 15, 'center');
-    titleTag(c, 770, 300, '5-' + seasonOf(now), 16, 'center');
+    titleTag(c, 770, 300, (LEAGUES.length - 1) + '-' + seasonOf(now), 16, 'center');
     small(c, 'Saison ' + seasonOf(now) + ' endet in ' + days + (days === 1 ? ' Tag' : ' Tagen'), 770, 340, '#7a2fb0', 'center', 14);
   } else {
     [''].concat(tis).slice(0, 10).forEach((t, i) => {
@@ -2674,6 +3045,7 @@ function scenePracht(c, dt) {
 
 // ----- Gegner ansehen (Duell und Rangliste) -----
 let oppView = false;
+function botLvTxt(lo) { const v = lo.deck.map(k => lo.ul[k] || 1), a = Math.min(...v), b = Math.max(...v); return a === b ? String(a) : a + '–' + b; }
 function closeOpp() { oppView = false; if (B && B.rk) paused = false; }
 function drawOpp(c, b) {
   const lo = b.oppLo, name = b.rk ? b.rk.name : NET.oppName, rk = !!b.rk;
@@ -2681,7 +3053,7 @@ function drawOpp(c, b) {
   panel(c, 20, 14, 920, 512);
   txt(c, shortName(name), 44, 44, 32, '#c0392b', 'left', '#d9c294');
   if (lo.ti) { c.font = '32px ' + FONT; titleTag(c, 56 + c.measureText(shortName(name)).width, 44, lo.ti, 14, 'left'); }
-  small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Werte wie Stufe 10' : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
+  small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Krieger Stufe ' + botLvTxt(lo) : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
   button(c, 776, 26, 150, 44, 'Schliessen', '#3f8a30', closeOpp, {size:22});
   lo.deck.slice(0, DECK).forEach((k, i) => {
     const x = 34 + (i % 4) * 226, y = 90 + ((i / 4) | 0) * 214, w = 216, h = 204, d = UNITS[k], big = k === 'ritter' || k === 'drache' || k === 'katapult';
@@ -2710,10 +3082,148 @@ function drawOpp(c, b) {
   btns.push({x:776, y:26, w:150, h:44, fn:closeOpp});
 }
 
+// ---------- Tutorial: Live-Führung durch Einsetzen, Aufwerten und Skillen ----------
+// Beim ersten Feldzug-Kampf automatisch (save.seen.tut), danach jederzeit über «Tutorial» im Hauptmenü.
+// Jeder Schritt hebt einen echten Knopf hervor; nur dieser (und «Überspringen») reagiert.
+let TUT = null;
+function tutStart(replay) {
+  TUT = {i:0, replay, k:'bauer', t:0, gift:0};
+  if (replay) { go('title'); startLevel(1); }
+}
+function tutEnd() { TUT = null; if (!save.seen.tut) { save.seen.tut = 1; store(); } }
+function tutHold() { return !!(TUT && TUT.i < 3 && scene === 'battle' && B && !res); }
+function tutNext() { TUT.i++; TUT.t = 0; TUT.enter = false; }
+function tutPick() { // welcher Krieger wird aufgewertet: zuerst der Bauer, sonst der erste, der noch steigen kann
+  const ok = ORDER.filter(k => UNITS[k].unlock <= save.max && (save.ul[k] || 1) < UMAX);
+  return ok.find(k => save.kronen >= unitCost(k, save.ul[k] || 1)) || ok[0] || 'bauer';
+}
+function tutNode(k) { const a = save.tr[k], pts = spFor(save.ul[k] || 1); for (let i = 0; i < 9; i++) if (trCan(a, i, pts)) return i; return -1; }
+// Schritte: {sc: Szene passt?, id: Ziel-Knopf (oder Liste), s: Text, tap: Ziel tippen schaltet weiter}
+const TUT_STEPS = [
+  {sc:() => scene === 'battle' && B && !res, id:() => Object.keys(UIR).find(i => i.startsWith('card_')), tap:true,
+   h:'Krieger einsetzen', s:() => 'Unten sind deine Krieger. Tippe auf die Karte, um einen Krieger in die Schlacht zu schicken!'},
+  {sc:() => scene === 'battle' && B && !res, id:() => 'coins',
+   h:'Münzen', s:() => 'Jeder Krieger kostet Münzen (Zahl unten auf der Karte). Münzen kommen laufend dazu, und für jeden besiegten Feind gibt es mehr.'},
+  {sc:() => scene === 'battle' && B && !res, id:() => null,
+   h:'Los geht\'s', s:() => 'Zerstöre die Feindesburg rechts! Schick laufend Krieger los. Nach dem Kampf zeige ich dir, wie du sie stärker machst.' + (TUT.replay ? ' (Verlassen geht über II und Aufgeben.)' : '')},
+  {wait:true}, // Kampf läuft frei, bis er vorbei ist
+  {sc:() => (scene === 'battle' && res && !res.rk && !res.ai && !res.pvp) || scene === 'map' || scene === 'title', id:() => ['res_shop', 'map_shop', 'menu_shop'].find(i => UIR[i]), tap:true,
+   h:'Krieger aufwerten', s:() => 'Für jeden Kampf bekommst du Kronen. Damit machst du deine Krieger stärker. Tippe auf «Ausbauen».'},
+  {sc:() => scene === 'shop', id:() => 'tab_unit', tap:true, skip:() => shopTab === 'unit',
+   h:'Reiter Kämpfer', s:() => 'Hier verbesserst du jeden Krieger einzeln. Tippe auf den Reiter «Kämpfer».'},
+  {sc:() => scene === 'shop' && shopTab === 'unit', id:() => 'up_' + TUT.k, tap:() => !!(UIR['up_' + TUT.k] && UIR['up_' + TUT.k].b),
+   enter:() => {
+     TUT.k = tutPick(); const l = save.ul[TUT.k] || 1, cost = unitCost(TUT.k, l);
+     if (!save.seen.tut && l < UMAX && save.kronen < cost) { TUT.gift = cost - save.kronen; save.kronen = cost; store(); }
+   },
+   h:'Stufe erhöhen', s:() => {
+     const k = TUT.k, l = save.ul[k] || 1, cost = unitCost(k, l), n = UNITS[k].name;
+     if (l >= UMAX) return n + ' ist schon auf der höchsten Stufe. Hier steigerst du sonst mit Kronen die Stufe: mehr Leben und Schaden.';
+     if (save.kronen < cost) return 'Für Stufe ' + (l + 1) + ' braucht ' + n + ' ' + cost + ' Kronen. Du hast ' + save.kronen + '. Kronen gibt es für jeden Kampf, dann tippst du hier.';
+     return (TUT.gift ? 'Geschenk: ' + TUT.gift + ' Kronen! ' : '') + 'Tippe auf den grünen Knopf: ' + n + ' steigt auf Stufe ' + (l + 1) + '. Mehr Leben, mehr Schaden, und alle 2 Stufen gibt es 1 Skillpunkt.';
+   }},
+  {sc:() => scene === 'shop', id:() => 'shop_back', tap:true,
+   h:'Zum Fähigkeitsbaum', s:() => 'Stark! Skillpunkte setzt du im Fähigkeitsbaum ein. Tippe auf «Zurück» ins Hauptmenü.'},
+  {sc:() => scene === 'title', id:() => 'menu_tree', tap:true, after:() => { kSel = TUT.k; kTab = 'baum'; },
+   h:'Fähigkeitsbaum', s:() => 'Tippe auf «Fähigkeitsbaum».'},
+  {sc:() => scene === 'krieger', id:() => { const n = tutNode(TUT.k); return n >= 0 ? 'node_' + TUT.k + '_' + n : null; }, tap:() => tutNode(TUT.k) >= 0,
+   enter:() => { kSel = TUT.k; kTab = 'baum'; },
+   h:'Skillen', s:() => tutNode(TUT.k) >= 0 ? 'Jeder Krieger hat 3 Äste. Tippe auf die grün umrandete Fähigkeit, um deinen Skillpunkt einzusetzen.'
+     : UNITS[TUT.k].name + ' hat gerade keinen freien Skillpunkt. Neue Punkte gibt es alle 2 Stufen. Grün umrandete Felder kannst du antippen.'},
+  {sc:() => scene === 'krieger', id:() => null, last:true,
+   h:'Geschafft!', s:() => '★-Fähigkeiten brauchen 3 Punkte im selben Ast. «Zurücksetzen» verteilt alle Punkte neu. Die Führung findest du jederzeit im Hauptmenü unter «Tutorial».'}
+];
+function tutDraw(c, dt) {
+  const st = TUT_STEPS[TUT.i];
+  if (!st) { tutEnd(); return; }
+  if (st.wait) { if (scene !== 'battle' || res) tutNext(); return; }
+  if (!st.sc()) return; // falscher Bildschirm: Führung wartet (z. B. Einstellungen offen)
+  if (!TUT.enter) { TUT.enter = true; if (st.enter) st.enter(); }
+  if (st.skip && st.skip()) { tutNext(); return; }
+  TUT.t += dt;
+  const id = st.id(), r = id && UIR[id], tapOk = r && r.b && (typeof st.tap === 'function' ? st.tap() : st.tap);
+  // abdunkeln, Ziel ausgespart
+  const a = Math.min(1, TUT.t * 4), pad = 6;
+  c.save(); c.globalAlpha = 0.62 * a; c.fillStyle = '#0c0705';
+  c.beginPath(); c.rect(-EX, -EY, W + 2 * EX, H + 2 * EY);
+  if (r) { if (c.roundRect) c.roundRect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad, 14); else c.rect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad); }
+  c.fill('evenodd'); c.restore();
+  if (r) { // pulsierender Rahmen und Zeigefinger
+    const p = 0.5 + 0.5 * Math.sin(T * 6);
+    rr(c, r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad, 14); c.lineWidth = 3 + p * 3; c.strokeStyle = '#ffe14d'; c.stroke();
+    const up = r.y + r.h / 2 > H / 2, cx = r.x + r.w / 2, bob = Math.sin(T * 6) * 7;
+    c.save(); c.translate(cx, up ? r.y - pad - 14 - bob : r.y + r.h + pad + 14 + bob); if (!up) c.rotate(Math.PI);
+    poly(c, [0, 0, -16, -20, -7, -20, -7, -42, 7, -42, 7, -20, 16, -20]); P(c, '#ffe14d', 3); c.restore();
+  }
+  // Sprechblase
+  const pw = 600, ph = st.last ? 150 : 128, top = r ? r.y + r.h / 2 > H / 2 : false;
+  let py = r ? (top ? Math.max(70, r.y - ph - 70) : Math.min(H - ph - 10, r.y + r.h + 70)) : H / 2 - ph / 2;
+  if (r && top && py + ph > r.y - 60) py = Math.max(8, r.y - ph - 62);
+  const px = W / 2 - pw / 2;
+  panel(c, px, py, pw, ph, '#f6ecd2');
+  txt(c, st.h, px + 22, py + 22, 24, '#c0392b', 'left', '#f6ecd2');
+  const vis = TUT_STEPS.filter(q => !q.wait);
+  small(c, 'Tutorial · ' + (vis.indexOf(st) + 1) + ' / ' + vis.length, px + pw - 20, py + 20, '#8a6a4a', 'right', 12);
+  wrapText(c, st.s(), px + 22, py + 50, pw - 44, 19, '#2a1a12', 16);
+  // nur Ziel und Tutorial-Knöpfe sind aktiv
+  const keep = [];
+  if (tapOk) keep.push({x:r.x, y:r.y, w:r.w, h:r.h, fn:() => { r.b.fn(); if (st.after) st.after(); tutNext(); }});
+  btns = keep;
+  if (!st.last) button(c, px + pw - 150, py + ph - 42, 132, 32, 'Überspringen', '#8a6a4a', () => { tutEnd(); }, {size:16});
+  if (!tapOk) button(c, px + pw - (st.last ? 150 : 290), py + ph - 42, st.last ? 132 : 128, 32, st.last ? 'Los geht\'s!' : 'Weiter', '#3f8a30', () => { if (st.last) tutEnd(); else { if (st.after) st.after(); tutNext(); } }, {size:18});
+  else small(c, 'Tippe auf den leuchtenden Knopf', px + 22, py + ph - 24, '#3f8a30', 'left', 13);
+}
+
+// Auto-Update (nur Webseite): build.sh schreibt version.json + window.CR_VER. Neue Version wird nur in ruhigen Menüs geladen, nie im Kampf/Duell.
+const UPD = {v:(typeof window.CR_VER === 'string' && window.CR_VER) || '', next:'', busy:false, t:0, last:0};
+if (UPD.v && /[?&]v=/.test(location.search)) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+async function updCheck() {
+  if (!UPD.v || UPD.next || navigator.onLine === false) return;
+  const now = Date.now(); if (now - UPD.last < 20000) return; UPD.last = now;
+  try {
+    const r = await fetch('version.json?t=' + now, {cache:'no-store'});
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!(j && typeof j.v === 'string' && j.v && j.v !== UPD.v)) return;
+    // Schutz vor Neulade-Schleife, falls der Server kurz noch die alte Seite liefert: gleiche Version höchstens alle 10 Min versuchen
+    let tr = null; try { tr = JSON.parse(sessionStorage.getItem('cr_upd') || 'null'); } catch (e) {}
+    if (tr && tr.v === j.v && now - tr.t < 600000) return;
+    UPD.next = j.v;
+  } catch (e) {}
+}
+function updSafe() {
+  if (showSet || deckEd || TUT || DLG.classList.contains('on')) return false;
+  if (!['title', 'map', 'shop', 'krieger', 'ranked', 'top', 'online', 'pracht'].includes(scene)) return false;
+  if (NET.match || NET.mr || NET.joining || NET.hosting || NET.invite || NET.chal || NET.acc) return false;
+  return true;
+}
+async function updGo() {
+  if (UPD.busy) return; UPD.busy = true;
+  store(); optStore();
+  for (let i = 0; i < 40 && cloudBusy; i++) await new Promise(r => setTimeout(r, 200)); // Cloud-Speichern abwarten (max. 8 s)
+  if (!updSafe()) { UPD.busy = false; UPD.t = 0; return; }
+  try { sessionStorage.setItem('cr_upd', JSON.stringify({v:UPD.next, t:Date.now()})); } catch (e) {}
+  location.replace(location.pathname + '?v=' + encodeURIComponent(UPD.next));
+}
+function updTick(c, dt) {
+  if (!UPD.next) return;
+  if (!updSafe()) { UPD.t = 0; if (scene === 'battle' && res) small(c, 'Neue Version bereit – sie wird im Menü geladen.', W / 2, 14, '#ffe14d', 'center', 14); return; }
+  UPD.t += dt;
+  rr(c, W / 2 - 170, 6, 340, 34, 17); c.fillStyle = 'rgba(20,12,8,.85)'; c.fill();
+  small(c, 'Neue Version – Spiel wird neu geladen …', W / 2, 23, '#ffe14d', 'center', 16);
+  if (UPD.t > 1.5) updGo();
+}
+if (UPD.v) {
+  setInterval(updCheck, 120000); setTimeout(updCheck, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { UPD.last = 0; updCheck(); } });
+  window.addEventListener('online', () => { UPD.last = 0; updCheck(); });
+}
+
 let last = performance.now();
 function frame(now) {
+  if (!OPT.gfx && now - last < 30) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
-  btns = [];
+  btns = []; UIR = {};
   ctx.setTransform(scale * DPR, 0, 0, scale * DPR, EX * scale * DPR, EY * scale * DPR);
   ctx.fillStyle = '#120d22'; FULL(ctx);
   if (scene === 'battle' && B) sceneBattle(ctx, dt);
@@ -2729,7 +3239,8 @@ function frame(now) {
   else if (scene === 'chest') sceneChest(ctx, dt);
   else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
-  if (showSet) drawSettings(ctx);
+  if (showSet) drawSettings(ctx); else if (deckEd) drawDeckEd(ctx, dt); else if (!DLG.classList.contains('on')) { gearBtn(ctx); if (TUT) tutDraw(ctx, dt); }
+  updTick(ctx, dt);
   requestAnimationFrame(frame);
 }
 resize();
