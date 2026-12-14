@@ -2336,7 +2336,7 @@ function sceneTop(c, dt) {
 }
 // ---- Admin: Einstellungen in config/game (lesen alle, schreiben nur die Admin-Konto-ID laut Firestore-Regel) ----
 const CFG_URL = () => FSB() + 'config/game';
-const CFG_NUM = {rk:[70, 150, 5], gold:[50, 500, 50], kr:[50, 500, 50]};
+const CFG_NUM = {rk:[70, 150, 5], fz:[50, 200, 10], gold:[50, 500, 50], kr:[50, 500, 50]};
 function cfgApply(o) {
   for (const k in CFG_NUM) if (typeof o[k] === 'number') CFG[k] = Math.max(CFG_NUM[k][0], Math.min(CFG_NUM[k][1], o[k]));
   CFG.chest = o.chest ? 1 : 0; CFG.msg = String(o.msg || '').slice(0, 90); CFG.hide = String(o.hide || ''); CFG.admin = String(o.admin || '');
@@ -2361,7 +2361,7 @@ function openAdmin() {
 function admRule() { return "match /config/{doc} {\n  allow read: if true;\n  allow write: if request.auth != null && request.auth.uid == '" + (NET.uid || 'DEINE-KONTO-ID') + "';\n}"; }
 async function admSave() {
   const d = ADM.d; ADM.st = 'speichern';
-  const body = toF({rk:d.rk, gold:d.gold, kr:d.kr, chest:d.chest ? 1 : 0, msg:d.msg || '', hide:d.hide || '', admin:NET.uid, at:Date.now()});
+  const body = toF({rk:d.rk, fz:d.fz, gold:d.gold, kr:d.kr, chest:d.chest ? 1 : 0, msg:d.msg || '', hide:d.hide || '', admin:NET.uid, at:Date.now()});
   try { await fsReq('PATCH', CFG_URL(), body); cfgApply(fromF(body)); ADM.st = 'ok'; sfx('buy'); }
   catch (e) { ADM.st = e.status === 403 ? 'verboten' : 'fehler'; }
 }
@@ -2377,27 +2377,28 @@ function sceneAdmin(c, dt) {
   const d = ADM.d, x0 = W / 2 - 330;
   panel(c, x0, 66, 660, 400);
   const rowNum = (i, k, label, fmt) => {
-    const y = 100 + i * 50, [mn, mx, st] = CFG_NUM[k];
+    const y = 96 + i * 44, [mn, mx, st] = CFG_NUM[k];
     small(c, label, x0 + 30, y, '#5a3a22', 'left', 18);
     button(c, x0 + 400, y - 18, 50, 36, '−', '#8a6a4a', () => { d[k] = Math.max(mn, d[k] - st); ADM.st = ''; }, {size:24, off:d[k] <= mn});
     txt(c, fmt(d[k]), x0 + 515, y + 1, 22, '#2f7de1', 'center', '#d9c294');
     button(c, x0 + 580, y - 18, 50, 36, '+', '#8a6a4a', () => { d[k] = Math.min(mx, d[k] + st); ADM.st = ''; }, {size:24, off:d[k] >= mx});
   };
   rowNum(0, 'rk', 'Ranglisten-Bots (Stärke)', v => v + ' %');
-  rowNum(1, 'gold', 'Gold-Belohnung', v => (v / 100) + '×');
-  rowNum(2, 'kr', 'Kronen-Belohnung', v => (v / 100) + '×');
-  small(c, 'Truhen-Event (2 Truhen pro Sieg)', x0 + 30, 250, '#5a3a22', 'left', 18);
-  button(c, x0 + 400, 232, 110, 36, 'An', d.chest ? '#3f8a30' : '#8a6a4a', () => { d.chest = 1; ADM.st = ''; }, {size:20});
-  button(c, x0 + 520, 232, 110, 36, 'Aus', d.chest ? '#8a6a4a' : '#c0392b', () => { d.chest = 0; ADM.st = ''; }, {size:20});
-  small(c, 'Nachricht im Hauptmenü', x0 + 30, 300, '#5a3a22', 'left', 18);
-  small(c, d.msg ? '«' + (d.msg.length > 34 ? d.msg.slice(0, 33) + '…' : d.msg) + '»' : '(keine)', x0 + 30, 322, '#8a6a4a', 'left', 14);
-  button(c, x0 + 400, 282, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Nachricht im Hauptmenü', ok:'Übernehmen', note:'Leer lassen = keine Nachricht.',
+  rowNum(1, 'fz', 'Feldzug-Gegner (Stärke)', v => v + ' %');
+  rowNum(2, 'gold', 'Gold-Belohnung', v => (v / 100) + '×');
+  rowNum(3, 'kr', 'Kronen-Belohnung', v => (v / 100) + '×');
+  small(c, 'Truhen-Event (2 Truhen pro Sieg)', x0 + 30, 272, '#5a3a22', 'left', 18);
+  button(c, x0 + 400, 254, 110, 36, 'An', d.chest ? '#3f8a30' : '#8a6a4a', () => { d.chest = 1; ADM.st = ''; }, {size:20});
+  button(c, x0 + 520, 254, 110, 36, 'Aus', d.chest ? '#8a6a4a' : '#c0392b', () => { d.chest = 0; ADM.st = ''; }, {size:20});
+  small(c, 'Nachricht im Hauptmenü', x0 + 30, 314, '#5a3a22', 'left', 18);
+  small(c, d.msg ? '«' + (d.msg.length > 34 ? d.msg.slice(0, 33) + '…' : d.msg) + '»' : '(keine)', x0 + 30, 334, '#8a6a4a', 'left', 14);
+  button(c, x0 + 400, 296, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Nachricht im Hauptmenü', ok:'Übernehmen', note:'Leer lassen = keine Nachricht.',
     fields:[{k:'m', label:'Text (max. 90 Zeichen)', value:d.msg, max:90}], submit:v => { d.msg = v.m.trim(); ADM.st = ''; return null; }}), {size:20});
-  small(c, 'In der Bestenliste ausblenden', x0 + 30, 360, '#5a3a22', 'left', 18);
+  small(c, 'In der Bestenliste ausblenden', x0 + 30, 362, '#5a3a22', 'left', 18);
   small(c, d.hide ? (d.hide.length > 36 ? d.hide.slice(0, 35) + '…' : d.hide) : '(niemand)', x0 + 30, 382, '#8a6a4a', 'left', 14);
-  button(c, x0 + 400, 342, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Spieler ausblenden', ok:'Übernehmen', note:'Spielernamen mit Komma trennen.',
+  button(c, x0 + 400, 344, 230, 36, 'Ändern', '#2f7de1', () => askForm({title:'Spieler ausblenden', ok:'Übernehmen', note:'Spielernamen mit Komma trennen.',
     fields:[{k:'h', label:'Namen', value:d.hide, max:400}], submit:v => { d.hide = v.h.trim(); ADM.st = ''; return null; }}), {size:20});
-  button(c, x0 + 30, 410, 200, 40, 'Standard', '#8a6a4a', () => { Object.assign(d, {rk:100, gold:100, kr:100, chest:0}); ADM.st = ''; }, {size:20});
+  button(c, x0 + 30, 410, 200, 40, 'Standard', '#8a6a4a', () => { Object.assign(d, {rk:100, fz:100, gold:100, kr:100, chest:0}); ADM.st = ''; }, {size:20});
   const stx = {speichern:['Wird gespeichert …', '#5a3a22'], ok:['Gespeichert. Gilt für alle Spieler (spätestens nach 5 Minuten).', '#3f8a30'],
     verboten:['Keine Berechtigung: die Firebase-Regel für dein Konto fehlt noch.', '#c0392b'], fehler:['Speichern fehlgeschlagen. Später nochmals versuchen.', '#c0392b']}[ADM.st];
   if (stx) wrapText(c, stx[0], x0 + 440, 422, 380, 16, stx[1], 14, 'center');

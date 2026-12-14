@@ -407,11 +407,17 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
   s.vis = Math.min(5, s.vis + 1);
   return s;
 }
+const FZ_HARD = 1.2; // Grundschwierigkeit Feldzug: Gegner +20 % (14.12., yanko: Feldzug schwerer)
+function fzMul(L) { // Feldzug-Härte: Grundwert × Admin-Regler, wächst von Level 3 bis 20 langsam ein (Einstieg bleibt leicht)
+  const f = FZ_HARD * cfgF('fz');
+  return 1 + (f - 1) * Math.min(1, Math.max(0, (L - 2) / 18));
+}
 function sideCampaign(L) {
-  const em = (1 + 0.024 * (L - 1)) * (L >= 8 ? 1.12 : 1), mul = {}, mod = {}; // +12 %: Spieler haben jetzt Skills und Skillbäume
+  const f = fzMul(L);
+  const em = (1 + 0.024 * (L - 1)) * (L >= 8 ? 1.12 : 1) * f, mul = {}, mod = {}; // +12 %: Spieler haben jetzt Skills und Skillbäume
   KIDX.forEach(k => { mul[k] = em; mod[k] = {}; });
-  const hp = Math.round(700 * (1 + 0.07 * (L - 1)));
-  return {hp, hpMax:hp, coins:15 + L * 3, income:3.2 + L * 0.12, mul, mod, skin:{}, max:Math.max(1, L - 1),
+  const hp = Math.round(700 * (1 + 0.07 * (L - 1)) * f);
+  return {hp, hpMax:hp, coins:(15 + L * 3) * f, income:(3.2 + L * 0.12) * (1 + (f - 1) * 0.6), mul, mod, skin:{}, max:Math.max(1, L - 1),
     deck:ORDER.filter(k => UNITS[k].unlock <= Math.max(1, L - 1)),
     tdmg: L >= 15 ? 6 * em : 0, trate:1.8, tcd:2, ai:true, iq:L >= 12 ? Math.min(0.55, L / 120) : 0, pm:em, vis:Math.min(5, Math.floor((L - 1) / 20)), turm:L >= 15 ? 1 : 0};
 }
@@ -833,7 +839,7 @@ class Battle {
 
 // Belohnung nach dem Feldzug-Kampf (verändert den Spielstand)
 // Admin-Einstellungen (aus Firestore config/game, sonst Standard). Faktoren in Prozent.
-const CFG = {rk:100, gold:100, kr:100, chest:0, msg:'', hide:'', admin:''};
+const CFG = {rk:100, fz:100, gold:100, kr:100, chest:0, msg:'', hide:'', admin:''};
 const cfgF = k => Math.max(0.2, Math.min(10, (+CFG[k] || 100) / 100));
 function settle(sv, b) {
   const L = b.L, win = b.over > 0;
