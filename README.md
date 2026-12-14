@@ -12,3 +12,5 @@ Neue Version von CastleRun, getrennt von der ursprünglichen Version (die liegt 
 Spielstand: Beim ersten Start wird der Stand der alten Version übernommen, danach getrennt gespeichert (localStorage `castlerun_v2`, im Konto Feld `s2`).
 
 Build: `sh build.sh` (erzeugt `index.html` für claude.ai und `site/index.html` für die Webseite).
+
+Online stellen: `sh build.sh`, dann `site/index.html` **und** `site/version.json` in den Repo-Stamm kopieren (`site/` nicht committen). Die Webseite fragt alle 2 Minuten und beim Zurückkehren in die App `version.json` ab; ist dort eine neue Version, lädt das Spiel sich in einem ruhigen Menü selbst neu (nie im Kampf, Duell, Tutorial oder offenen Dialog, Spielstand wird vorher gespeichert). Wird `version.json` nicht mitkopiert, versuchen Spieler alle 10 Minuten neu zu laden.

@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="046e5b8cf6be";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -3925,6 +3925,51 @@ function tutDraw(c, dt) {
   else small(c, 'Tippe auf den leuchtenden Knopf', px + 22, py + ph - 24, '#3f8a30', 'left', 13);
 }
 
+// Auto-Update (nur Webseite): build.sh schreibt version.json + window.CR_VER. Neue Version wird nur in ruhigen Menüs geladen, nie im Kampf/Duell.
+const UPD = {v:(typeof window.CR_VER === 'string' && window.CR_VER) || '', next:'', busy:false, t:0, last:0};
+if (UPD.v && /[?&]v=/.test(location.search)) { try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) {} }
+async function updCheck() {
+  if (!UPD.v || UPD.next || navigator.onLine === false) return;
+  const now = Date.now(); if (now - UPD.last < 20000) return; UPD.last = now;
+  try {
+    const r = await fetch('version.json?t=' + now, {cache:'no-store'});
+    if (!r.ok) return;
+    const j = await r.json();
+    if (!(j && typeof j.v === 'string' && j.v && j.v !== UPD.v)) return;
+    // Schutz vor Neulade-Schleife, falls der Server kurz noch die alte Seite liefert: gleiche Version höchstens alle 10 Min versuchen
+    let tr = null; try { tr = JSON.parse(sessionStorage.getItem('cr_upd') || 'null'); } catch (e) {}
+    if (tr && tr.v === j.v && now - tr.t < 600000) return;
+    UPD.next = j.v;
+  } catch (e) {}
+}
+function updSafe() {
+  if (showSet || TUT || DLG.classList.contains('on')) return false;
+  if (!['title', 'map', 'shop', 'krieger', 'ranked', 'top', 'online', 'pracht'].includes(scene)) return false;
+  if (NET.match || NET.mr || NET.joining || NET.hosting || NET.invite || NET.chal || NET.acc) return false;
+  return true;
+}
+async function updGo() {
+  if (UPD.busy) return; UPD.busy = true;
+  store(); optStore();
+  for (let i = 0; i < 40 && cloudBusy; i++) await new Promise(r => setTimeout(r, 200)); // Cloud-Speichern abwarten (max. 8 s)
+  if (!updSafe()) { UPD.busy = false; UPD.t = 0; return; }
+  try { sessionStorage.setItem('cr_upd', JSON.stringify({v:UPD.next, t:Date.now()})); } catch (e) {}
+  location.replace(location.pathname + '?v=' + encodeURIComponent(UPD.next));
+}
+function updTick(c, dt) {
+  if (!UPD.next) return;
+  if (!updSafe()) { UPD.t = 0; if (scene === 'battle' && res) small(c, 'Neue Version bereit – sie wird im Menü geladen.', W / 2, 14, '#ffe14d', 'center', 14); return; }
+  UPD.t += dt;
+  rr(c, W / 2 - 170, 6, 340, 34, 17); c.fillStyle = 'rgba(20,12,8,.85)'; c.fill();
+  small(c, 'Neue Version – Spiel wird neu geladen …', W / 2, 23, '#ffe14d', 'center', 16);
+  if (UPD.t > 1.5) updGo();
+}
+if (UPD.v) {
+  setInterval(updCheck, 120000); setTimeout(updCheck, 15000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { UPD.last = 0; updCheck(); } });
+  window.addEventListener('online', () => { UPD.last = 0; updCheck(); });
+}
+
 let last = performance.now();
 function frame(now) {
   if (!OPT.gfx && now - last < 30) { requestAnimationFrame(frame); return; }
@@ -3946,6 +3991,7 @@ function frame(now) {
   else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
   if (showSet) drawSettings(ctx); else if (!DLG.classList.contains('on')) { gearBtn(ctx); if (TUT) tutDraw(ctx, dt); }
+  updTick(ctx, dt);
   requestAnimationFrame(frame);
 }
 resize();
