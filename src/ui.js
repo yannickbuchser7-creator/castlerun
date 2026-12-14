@@ -604,7 +604,7 @@ function drawFx(c, f) {
 
 // ---------- Ton: realistische Klänge, beim Start physikalisch berechnet (Metall-Moden, gezupfte Sehne, Trommeln, Hall) ----------
 let AC = null, lastSnd = {}, MASTER = null, REV = null, SB = null, WET = null, CURV = 1;
-const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
+const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', impact:'kampf', breath:'kampf', march:'schritt', voice:'stimme', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
 function applyVol() { if (MASTER) MASTER.gain.value = save.vol.master; if (WET) WET.gain.value = save.vol.hall * 0.45; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 function biq(d, sr, type, f, q, f2) { // RBJ-Biquad, optional Frequenz-Verlauf f -> f2
@@ -756,12 +756,267 @@ const G = {
   },
   tick(sr) { const n = Math.floor(0.05 * sr), d = envd(biq(nz(n), sr, 'bp', 2000, 3), sr, 0.006); add(d, envd(Float32Array.from({length:n}, (_, i) => Math.sin(2 * Math.PI * 900 * i / sr)), sr, 0.01), 0, 0.4); return d; }
 };
+// ---------- Krieger-Klänge: Waffen je Klasse, Material des Getroffenen, Stimmen, Schritte (alles selbst berechnet) ----------
+// Stimmlippen-Puls (Rosenberg) mit Zittern, Rauheit, Hauch und Knarren am Ende; f0(t) und amp(t) als Verlauf
+function glottis(sr, sec, f0, amp, o) {
+  const n = Math.floor(sec * sr), v = new Float32Array(n), gate = new Float32Array(n);
+  let i = 0, prev = 0;
+  while (i < n) {
+    const t = i / sr; let f = f0(t) * (1 + (Math.random() * 2 - 1) * o.jit);
+    if (o.fry && t > o.fry && Math.random() < 0.55) f *= rnd(0.45, 0.6); // knarrende, brechende Stimme
+    const T = Math.max(8, Math.round(sr / f)), a = amp(t) * (1 + (Math.random() * 2 - 1) * o.shim), Tp = Math.round(T * (o.oq || 0.42)), Tn = Math.max(2, Math.round(T * 0.07)); // kurzer, harter Verschluss = gepresster Schrei
+    for (let j = 0; j < T && i + j < n; j++) {
+      const g = j < Tp ? 0.5 * (1 - Math.cos(Math.PI * j / Tp)) : j < Tp + Tn ? Math.cos(Math.PI * (j - Tp) / (2 * Tn)) : 0;
+      const x = a * g; v[i + j] = (x - prev) * T * 0.5; prev = x; // Abstrahlung an den Lippen = Ableitung
+      gate[i + j] = a * (j < Tp + Tn ? 1 : 0.3);
+    }
+    i += T;
+  }
+  const h = biq(nz(n), sr, 'hp', 400, 0.7);
+  for (let k = 0; k < n; k++) { const t = k / sr; v[k] += h[k] * gate[k] * (o.br + (o.br2 || 0) * t / sec) * 1.6; }
+  return v;
+}
+// Vokaltrakt: Kaskade aus Formant-Resonatoren (Klatt), Formanten gleiten von A nach B
+function tract(d, sr, A, B, bw) {
+  const n = d.length;
+  for (let k = 0; k < A.length; k++) {
+    let y1 = 0, y2 = 0, a = 1, b = 0, c = 0;
+    for (let i = 0; i < n; i++) {
+      if (i % 32 === 0) { const q = i / n, f = A[k] + (B[k] - A[k]) * q * q * (3 - 2 * q), r = Math.exp(-Math.PI * bw[k] / sr); b = 2 * r * Math.cos(2 * Math.PI * f / sr); c = -r * r; a = 1 - b - c; }
+      const y = a * d[i] + b * y1 + c * y2; y2 = y1; y1 = y; d[i] = y;
+    }
+  }
+  for (let i = n - 1; i > 0; i--) d[i] -= 0.92 * d[i - 1];
+  const hi = biq(biq(Float32Array.from(d), sr, 'hp', 1700, 0.7), sr, 'hp', 1700, 0.7); add(d, hi, 0, 4); // Präsenz: obere Formanten wie beim Schreien, auch auf Handy-Lautsprechern hörbar
+  return biq(d, sr, 'lp', 5500, 0.7);
+}
+const VOW = {a:[760, 1180, 2500, 3500], o:[560, 860, 2420, 3400], u:[440, 820, 2300, 3300], e:[620, 1450, 2480, 3450], h:[600, 1150, 2400, 3350]}, VBW = [90, 120, 180, 260];
+const vsc = (v, s) => v.map(f => f * s);
+function chirp(sr, sec, f0, f1, tau) { const n = Math.floor(sec * sr), d = new Float32Array(n); let ph = 0; for (let i = 0; i < n; i++) { const t = i / sr; ph += 2 * Math.PI * (f1 + (f0 - f1) * Math.exp(-t / (tau * 0.8))) / sr; d[i] = Math.sin(ph) * Math.exp(-t / tau); } return d; }
+function grains(sr, sec, cnt, lo, hi, g) { // viele winzige Knackser: Kies, Splitter, Kettenglieder
+  const d = new Float32Array(Math.floor(sec * sr));
+  for (let k = 0; k < cnt; k++) add(d, envd(biq(nz(Math.floor(0.006 * sr)), sr, 'bp', rnd(lo, hi), 2), sr, rnd(0.0008, 0.0025)), Math.floor(d.length * 0.85 * Math.pow(Math.random(), 1.5)), rnd(0.2, 1) * g);
+  return d;
+}
+function sweep(sr, sec, f0, f1, q, pw) { const n = Math.floor(sec * sr), d = biq(nz(n), sr, 'bp', f0, q, f1); for (let i = 0; i < n; i++) { const x = i / n; d[i] *= Math.pow(Math.sin(Math.PI * Math.pow(x, pw || 1)), 2); } return d; }
+const PLATE = [1, 1.48, 2.11, 2.9, 3.72, 4.61, 5.93], WOOD = [1, 1.72, 2.63, 3.91, 5.2];
+Object.assign(G, {
+  anvil(sr) { return G.clang(sr, true); },
+  // --- Stimmen ---
+  grunt(sr) { // kurzer Kraftlaut beim Zuschlagen («Hah!»)
+    const sec = rnd(0.17, 0.27), s = rnd(0.9, 1.08), p0 = rnd(135, 175), p1 = rnd(95, 120);
+    const d = glottis(sr, sec, t => p1 + (p0 - p1) * Math.exp(-t / 0.08), t => Math.min(1, t / 0.012) * Math.exp(-Math.max(0, t - 0.05) / 0.07), {jit:0.025, shim:0.12, br:0.35, oq:0.36});
+    return tract(d, sr, vsc(VOW.h, s), vsc(VOW.u, s * 0.95), VBW);
+  },
+  cry(sr) { // Schmerzensschrei bei einem Treffer («Ahh!»)
+    const sec = rnd(0.3, 0.45), s = rnd(0.92, 1.08), pk = rnd(230, 310), p1 = rnd(150, 180);
+    const d = glottis(sr, sec, t => t < 0.05 ? pk * (0.8 + 4 * t) : p1 + (pk - p1) * Math.exp(-(t - 0.05) / 0.12), t => Math.min(1, t / 0.02) * Math.exp(-Math.max(0, t - 0.08) / 0.12) * (1 + 0.35 * Math.sin(2 * Math.PI * 38 * t)), {jit:0.04, shim:0.18, br:0.3, oq:0.38});
+    return tract(d, sr, vsc(VOW.a, s), vsc(VOW.e, s), VBW);
+  },
+  death(sr, deep) { // Todesschrei: bricht, fällt ab, endet als Röcheln
+    const sec = rnd(0.85, 1.25), s = deep ? rnd(0.84, 0.92) : rnd(0.92, 1.08), pk = deep ? rnd(130, 160) : rnd(210, 270), pe = deep ? rnd(55, 70) : rnd(80, 100);
+    const d = glottis(sr, sec, t => t < 0.12 ? pk * (0.85 + 1.25 * t) : pe + (pk - pe) * Math.exp(-(t - 0.12) / (sec * 0.33)),
+      t => Math.min(1, t / 0.03) * Math.exp(-Math.max(0, t - 0.15) / (sec * 0.35)) * (1 - Math.min(0.5, t / sec * 0.6) * (0.5 + 0.5 * Math.sin(2 * Math.PI * 7 * t))),
+      {jit:0.035, shim:0.16, br:0.22, br2:0.5, oq:0.4, fry:sec * 0.55});
+    const v = tract(d, sr, vsc(VOW.a, s), vsc(VOW.u, s), VBW);
+    const ex = sweep(sr, 0.35, 900, 500, 0.8); add(v, ex, Math.floor((sec - 0.3) * sr), 0.12); // letzter Atemzug
+    const out = new Float32Array(Math.floor((sec + 0.1) * sr)); add(out, v, 0, 1); return out;
+  },
+  deathd(sr) { return G.death(sr, true); },
+  droar(sr) { // Drache stirbt: tiefes, brechendes Brüllen
+    const sec = 1.6, d = glottis(sr, sec, t => 70 - 35 * t / sec, t => Math.min(1, t / 0.08) * Math.exp(-Math.max(0, t - 0.4) / 0.45), {jit:0.08, shim:0.3, br:0.6, br2:0.4, oq:0.5, fry:0.5});
+    const v = tract(d, sr, vsc(VOW.a, 0.55), vsc(VOW.u, 0.5), [120, 150, 220, 300]); add(v, G.roar(sr), 0, 0.12); return v;
+  },
+  // --- Waffen in der Luft ---
+  heavy(sr) { return sweep(sr, rnd(0.3, 0.38), rnd(150, 210), rnd(600, 800), 1.3, 1.4); }, // Axt / Zweihänder
+  stab(sr) { return sweep(sr, rnd(0.1, 0.14), rnd(700, 900), rnd(2400, 3000), 2.2, 0.6); }, // Speerstoss
+  club(sr) { return sweep(sr, rnd(0.18, 0.24), rnd(140, 180), rnd(420, 520), 1.4, 1.2); }, // Holzwaffe / Mistgabel
+  // --- Treffer je Material ---
+  flesh(sr) { // Klinge in Körper und Stoff: dumpf, kurzer Riss, etwas Nässe
+    const n = Math.floor(0.3 * sr), d = new Float32Array(n);
+    add(d, chirp(sr, 0.25, rnd(150, 190), rnd(65, 80), 0.045), 0, 0.45);
+    add(d, envd(biq(nz(n), sr, 'lp', 1300, 0.8), sr, 0.025), 0, 1);
+    add(d, envd(biq(nz(n), sr, 'bp', rnd(800, 1100), 1.2), sr, 0.016), 0, 1.2);
+    add(d, envd(biq(nz(Math.floor(0.05 * sr)), sr, 'bp', rnd(3500, 4500), 1.2, 1400), sr, 0.02), 0, 0.6);
+    const w = biq(nz(Math.floor(0.14 * sr)), sr, 'bp', rnd(550, 800), 2), m = biq(Float32Array.from(nz(w.length), Math.abs), sr, 'lp', 60, 0.7);
+    for (let i = 0; i < w.length; i++) w[i] *= m[i] * 4 * Math.exp(-i / sr / 0.05);
+    add(d, w, Math.floor(0.008 * sr), 0.8); return d;
+  },
+  blunt(sr) { // Keule / Stiel / Pferdehuf in Körper: tief, ohne Schnitt
+    const n = Math.floor(0.3 * sr), d = new Float32Array(n);
+    add(d, chirp(sr, 0.28, rnd(120, 150), rnd(50, 62), 0.05), 0, 0.55);
+    add(d, envd(biq(nz(n), sr, 'lp', 700, 0.8), sr, 0.03), 0, 1.2);
+    add(d, envd(biq(nz(n), sr, 'bp', rnd(550, 800), 1.3), sr, 0.02), 0, 1.3);
+    add(d, envd(biq(nz(Math.floor(0.02 * sr)), sr, 'bp', 1400, 1.5), sr, 0.004), 0, 0.5); return d;
+  },
+  chain(sr) { // Kettenhemd klirrt
+    const sec = rnd(0.16, 0.26), d = new Float32Array(Math.floor(sec * sr)), c = 26 + (Math.random() * 24) | 0;
+    for (let k = 0; k < c; k++) add(d, modes(sr, 0.05, rnd(2400, 7000), [1, 2.41, 4.07], rnd(0.006, 0.016)), Math.floor(d.length * 0.8 * Math.pow(Math.random(), 1.4)), rnd(0.15, 0.6));
+    return d;
+  },
+  mail(sr) { // Hieb auf Kettenhemd über Polsterung
+    const d = G.blunt(sr), c = G.chain(sr); for (let i = 0; i < d.length; i++) d[i] *= 0.8;
+    add(d, c, 0, 0.9); add(d, modes(sr, 0.2, rnd(1300, 2000), PLATE, 0.04), 0, 0.25); return d;
+  },
+  plate(sr) { // Hieb auf Plattenrüstung: gedämpftes Blech, nicht Glocke
+    const n = Math.floor(0.6 * sr), d = new Float32Array(n);
+    add(d, modes(sr, 0.6, rnd(380, 640), PLATE, rnd(0.08, 0.13), [1, 0.8, 0.7, 0.5, 0.4, 0.3, 0.2]), 0, 0.6);
+    add(d, envd(biq(nz(Math.floor(0.012 * sr)), sr, 'hp', 2500, 0.7), sr, 0.002), 0, 0.9);
+    add(d, envd(biq(nz(Math.floor(0.1 * sr)), sr, 'lp', 300, 0.8), sr, 0.025), 0, 0.8);
+    add(d, G.chain(sr), Math.floor(0.01 * sr), 0.25); return d;
+  },
+  clank(sr) { // Rüstungsteile klappern beim Gehen
+    const n = Math.floor(0.2 * sr), d = new Float32Array(n);
+    add(d, modes(sr, 0.12, rnd(800, 1500), PLATE, 0.025), 0, 1); add(d, modes(sr, 0.1, rnd(900, 1700), PLATE, 0.02), Math.floor(rnd(0.03, 0.06) * sr), 0.6); return d;
+  },
+  parry(sr) { // Klinge auf Klinge, mit Schaben
+    const n = Math.floor(0.8 * sr), d = new Float32Array(n);
+    add(d, modes(sr, 0.8, rnd(1700, 2500), [1, 1.004, 2.756, 5.404, 8.933], rnd(0.18, 0.3), [1, 0.7, 0.5, 0.3, 0.15]), 0, 0.5);
+    add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'hp', 3500, 0.7), sr, 0.0015), 0, 1);
+    add(d, sweep(sr, rnd(0.08, 0.14), rnd(2200, 2800), rnd(4500, 6000), 5), Math.floor(0.004 * sr), 0.35); return d;
+  },
+  shieldw(sr) { // Holzschild fängt den Schlag
+    const n = Math.floor(0.35 * sr), d = new Float32Array(n);
+    add(d, modes(sr, 0.35, rnd(160, 230), WOOD, 0.04), 0, 0.9);
+    add(d, envd(biq(nz(n), sr, 'lp', 1100, 0.8), sr, 0.012), 0, 0.8);
+    add(d, modes(sr, 0.2, rnd(700, 900), PLATE, 0.03), 0, 0.15); return d;
+  },
+  woodhit(sr) { // Treffer am Katapult-Holz, mit Splittern
+    const n = Math.floor(0.4 * sr), d = new Float32Array(n);
+    add(d, modes(sr, 0.4, rnd(260, 380), WOOD, 0.05), 0, 0.9);
+    add(d, envd(biq(nz(n), sr, 'lp', 900, 0.8), sr, 0.015), 0, 0.6);
+    add(d, grains(sr, 0.1, 10, 1800, 5000, 0.5), 0, 1); return d;
+  },
+  woodbreak(sr) { // Katapult bricht zusammen
+    const n = Math.floor(1.2 * sr), d = new Float32Array(n);
+    add(d, envd(biq(nz(Math.floor(0.08 * sr)), sr, 'hp', 1200, 0.7), sr, 0.012), 0, 1);
+    add(d, grains(sr, 0.25, 30, 1500, 5000, 0.6), 0, 1);
+    add(d, G.creak(sr), Math.floor(0.05 * sr), 0.5);
+    for (let k = 0; k < 6; k++) add(d, G.woodhit(sr), Math.floor(rnd(0.2, 0.75) * sr), rnd(0.3, 0.8));
+    add(d, chirp(sr, 0.5, 90, 45, 0.12), Math.floor(0.3 * sr), 0.7); return d;
+  },
+  stone(sr) { // Waffe schlägt auf Burgmauer: Klicken, Grus, Funken-Klingeln
+    const n = Math.floor(0.3 * sr), d = new Float32Array(n);
+    add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'hp', 2500, 0.7), sr, 0.002), 0, 1);
+    add(d, grains(sr, 0.1, 18, 2000, 6000, 0.5), 0, 1);
+    add(d, envd(biq(nz(n), sr, 'lp', 260, 0.8), sr, 0.02), 0, 0.8);
+    add(d, modes(sr, 0.15, rnd(2800, 3600), [1, 2.756], 0.03), 0, 0.15); return d;
+  },
+  scale(sr) { // Drachenhaut: ledrig, schwer
+    const n = Math.floor(0.4 * sr), d = new Float32Array(n);
+    add(d, chirp(sr, 0.35, 90, 45, 0.08), 0, 1); add(d, envd(biq(nz(n), sr, 'lp', 380, 0.8), sr, 0.05), 0, 0.9);
+    add(d, envd(biq(nz(Math.floor(0.03 * sr)), sr, 'bp', 1100, 1.5), sr, 0.008), 0, 0.5); return d;
+  },
+  // --- Pfeil schlägt ein ---
+  arrowf(sr) { const d = new Float32Array(Math.floor(0.2 * sr)); add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'bp', 3000, 1.5), sr, 0.002), 0, 0.7); add(d, envd(biq(nz(d.length), sr, 'lp', 500, 0.8), sr, 0.018), 0, 1); add(d, chirp(sr, 0.12, 160, 100, 0.03), 0, 0.6); return d; },
+  arrowm(sr) { const d = new Float32Array(Math.floor(0.3 * sr)); add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'hp', 3000, 0.7), sr, 0.0015), 0, 1); add(d, modes(sr, 0.3, rnd(2200, 3400), PLATE, 0.04), 0, 0.5); add(d, envd(biq(nz(d.length), sr, 'lp', 400, 0.8), sr, 0.012), 0, 0.4); return d; },
+  arroww(sr) { // Pfeil bleibt im Holz stecken und der Schaft zittert
+    const d = new Float32Array(Math.floor(0.45 * sr)); add(d, modes(sr, 0.2, rnd(420, 600), WOOD, 0.03), 0, 0.8);
+    add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'bp', 2500, 1.5), sr, 0.002), 0, 0.6);
+    const f = rnd(90, 130), q = Float32Array.from({length:Math.floor(0.4 * sr)}, (_, i) => Math.sin(2 * Math.PI * f * i / sr) * Math.exp(-i / sr / 0.12)); add(d, biq(q, sr, 'lp', 600, 0.7), 0, 0.35); return d;
+  },
+  // --- Bewegung ---
+  step(sr) { // Stiefel auf Erde und Kies: Ferse, dann Ballen
+    const d = new Float32Array(Math.floor(0.22 * sr)), o2 = Math.floor(rnd(0.03, 0.055) * sr);
+    add(d, envd(biq(nz(Math.floor(0.08 * sr)), sr, 'lp', rnd(500, 700), 0.8), sr, 0.016), 0, 1);
+    add(d, envd(biq(nz(Math.floor(0.08 * sr)), sr, 'lp', rnd(700, 900), 0.8), sr, 0.014), o2, 0.6);
+    add(d, grains(sr, 0.1, 16 + (Math.random() * 10) | 0, 1200, 4500, 0.6), 0, 1);
+    add(d, envd(biq(nz(Math.floor(0.08 * sr)), sr, 'bp', 2200, 1), sr, 0.03), 0, 0.08); return d;
+  },
+  hoof(sr) { // Huf auf Erdboden
+    const d = new Float32Array(Math.floor(0.2 * sr));
+    add(d, modes(sr, 0.2, rnd(240, 360), [1, 2.21, 3.6], 0.016), 0, 0.6); add(d, chirp(sr, 0.12, 110, 65, 0.03), 0, 0.8);
+    add(d, envd(biq(nz(d.length), sr, 'lp', 500, 0.8), sr, 0.014), 0, 0.8); add(d, grains(sr, 0.08, 8, 1200, 3500, 0.3), 0, 1); return d;
+  },
+  wheel(sr) { // Katapult-Räder rumpeln und knarren
+    const n = Math.floor(0.75 * sr), d = biq(nz(n), sr, 'lp', 140, 0.8), m = biq(Float32Array.from(nz(n), Math.abs), sr, 'lp', 12, 0.7);
+    for (let i = 0; i < n; i++) d[i] *= m[i] * 6 * Math.sin(Math.PI * i / n);
+    if (Math.random() < 0.6) { const c = new Float32Array(n); for (let t = 0, k = 0; t < 0.18 * sr; k++) { add(c, envd(biq(nz(Math.floor(0.004 * sr)), sr, 'bp', rnd(600, 900), 4), sr, 0.002), Math.floor(t), 0.5); t += sr / (45 + k * 4); } add(d, c, Math.floor(rnd(0.1, 0.4) * sr), 0.4); }
+    add(d, grains(sr, 0.7, 10, 800, 2500, 0.2), 0, 1); return d;
+  },
+  wing(sr) { // Drachenflügel schlagen
+    const n = Math.floor(0.5 * sr), d = biq(nz(n), sr, 'lp', 260, 0.9, 700);
+    for (let i = 0; i < n; i++) { const x = i / n; d[i] *= Math.pow(Math.sin(Math.PI * x), 2) * (1 + 0.35 * Math.sin(2 * Math.PI * 24 * i / sr)) * 2.5; }
+    add(d, chirp(sr, 0.2, 70, 45, 0.05), Math.floor(0.22 * sr), 0.5); return d;
+  },
+  body(sr) { // Körper sinkt zu Boden: Knie, dann Oberkörper
+    const d = new Float32Array(Math.floor(0.55 * sr)), o2 = Math.floor(rnd(0.12, 0.2) * sr);
+    add(d, chirp(sr, 0.15, 120, 80, 0.035), 0, 0.5); add(d, envd(biq(nz(Math.floor(0.12 * sr)), sr, 'lp', 320, 0.8), sr, 0.025), 0, 0.6);
+    add(d, chirp(sr, 0.3, 95, 50, 0.06), o2, 0.4); add(d, envd(biq(nz(Math.floor(0.2 * sr)), sr, 'lp', 700, 0.8), sr, 0.04), o2, 1.2);
+    add(d, grains(sr, 0.15, 18, 1200, 4000, 0.5), o2, 1); add(d, envd(biq(nz(Math.floor(0.2 * sr)), sr, 'bp', 2500, 1), sr, 0.06), o2, 0.3); return d;
+  },
+  clatter(sr) { // Rüstung und Waffe scheppern auf den Boden
+    const d = new Float32Array(Math.floor(0.9 * sr)); let t = 0, g = 1, dt = rnd(0.09, 0.14);
+    for (let k = 0, c = 4 + (Math.random() * 3) | 0; k < c; k++) { add(d, modes(sr, 0.25, rnd(500, 1500), PLATE, rnd(0.03, 0.07)), Math.floor(t * sr), g); add(d, envd(biq(nz(Math.floor(0.01 * sr)), sr, 'hp', 2500, 0.7), sr, 0.002), Math.floor(t * sr), g * 0.5); t += dt; dt *= rnd(0.6, 0.8); g *= rnd(0.5, 0.75); }
+    return d;
+  }
+});
+const SVAR = {grunt:6, cry:5, death:6, deathd:4, droar:2, heavy:3, stab:3, club:3, flesh:5, blunt:4, chain:5, mail:4, plate:4, clank:4, parry:4, shieldw:3, woodhit:3, woodbreak:2, stone:4, scale:3, arrowf:4, arrowm:3, arroww:3, step:8, hoof:5, wheel:3, wing:3, body:4, clatter:3};
+// Wer welche Waffe führt und was er am Leib trägt
+const WPN = {bauer:'club', schwert:'blade', pike:'spear', ritter:'blade', berserker:'axe', paladin:'great', boss:'great', drache:'claw'};
+const MAT = {bauer:'flesh', bogen:'flesh', moench:'flesh', berserker:'flesh', schwert:'mail', pike:'mail', ritter:'plate', paladin:'plate', boss:'plate', katapult:'wood', drache:'scale'};
+const PARRY = {schwert:0.3, ritter:0.22, paladin:0.3, boss:0.35, pike:0.12};
+const DEEP = {berserker:1, paladin:1, boss:1};
+const panOf = x => Math.max(-1, Math.min(1, (x - W / 2) / (W / 2))) * 0.7;
+let PAN = 0, VLAST = -1;
+function voice(k, t, vol, rate, gap) { // Stimmen haben eigenen Regler und überlagern sich nicht zu oft
+  if (t - VLAST < (gap || 0.3)) return; VLAST = t;
+  const c = CURV; CURV = save.vol.stimme; if (CURV > 0.01) play(k, t, vol, rate); CURV = c;
+}
+function sfxHit(o, t) { // Nahkampf: Schwung der Waffe, dann Aufprall je nach Rüstung des Getroffenen
+  const a = o.a, v = o.v, w = WPN[a] || 'blade', big = w === 'axe' || w === 'great' || w === 'claw', m = v ? MAT[v] || 'flesh' : 'stone';
+  if (w === 'blade') play('swish', t, 0.24, a === 'ritter' ? 0.85 : 1); else if (w === 'spear') play('stab', t, 0.32); else if (w === 'club') play('club', t, 0.3); else play('heavy', t, 0.34, w === 'claw' ? 0.7 : 1);
+  const ti = t + (w === 'spear' ? 0.05 : big ? 0.12 : 0.075), hr = big ? 0.82 : 1;
+  const blocked = v && PARRY[v] && w !== 'club' && w !== 'claw' && Math.random() < PARRY[v];
+  if (blocked) { if (v === 'schwert' && Math.random() < 0.5) play('shieldw', ti, 0.7); else play('parry', ti, 0.5, big ? 0.85 : 1); }
+  else if (m === 'flesh') play(w === 'club' || w === 'claw' ? 'blunt' : 'flesh', ti, big ? 0.95 : 0.8, hr);
+  else if (m === 'mail') play(w === 'club' ? 'blunt' : 'mail', ti, 0.8, hr);
+  else if (m === 'plate') play('plate', ti, w === 'club' ? 0.45 : 0.62, w === 'club' ? 0.75 : hr);
+  else if (m === 'wood') play('woodhit', ti, 0.75, hr);
+  else if (m === 'scale') play('scale', ti, 0.9, hr);
+  else play('stone', ti, 0.6, hr);
+  if (big && !blocked) play('blunt', ti, 0.45, 0.7);
+  if (a !== 'drache' && Math.random() < (a === 'berserker' ? 0.3 : 0.09)) voice('grunt', t - 0.03, a === 'berserker' ? 0.5 : 0.3, DEEP[a] ? rnd(0.82, 0.9) : rnd(0.95, 1.08), 0.25);
+  else if (v && m !== 'wood' && m !== 'scale' && !blocked && Math.random() < 0.1) voice('cry', ti + 0.02, 0.3, DEEP[v] ? 0.85 : rnd(0.95, 1.06), 0.35);
+}
+function sfxDie(v, t) {
+  if (v === 'katapult') { play('woodbreak', t, 0.9); return; }
+  if (v === 'drache') { voice('droar', t, 0.6, 1, 0.05); play('scale', t + 0.6, 0.8, 0.6); play('kick', t + 0.62, 0.7, 0.6); play('body', t + 0.6, 0.9, 0.6); return; }
+  voice(DEEP[v] ? 'deathd' : 'death', t, 0.5, rnd(0.96, 1.04), 0.12);
+  const tf = t + rnd(0.28, 0.42), m = MAT[v];
+  play('body', tf, 0.8, DEEP[v] || v === 'ritter' ? 0.82 : 1);
+  if (m === 'plate') play('clatter', tf + 0.03, 0.55); else if (m === 'mail') { play('chain', tf, 0.55, 0.9); play('clatter', tf + 0.08, 0.25, 1.3); } else if (WPN[v]) play('clatter', tf + 0.1, 0.18, 1.4);
+}
+function sfxImpact(o, t) { // Pfeil trifft
+  const m = MAT[o.v] || 'flesh';
+  if (m === 'wood') play('arroww', t, 0.6); else if (m === 'plate') play('arrowm', t, 0.45); else if (m === 'mail') { play('arrowf', t, 0.55); play('chain', t, 0.25, 1.1); } else if (m === 'scale') play('scale', t, 0.45, 1.4); else play('arrowf', t, 0.6);
+  if (m !== 'wood' && m !== 'scale' && Math.random() < 0.12) voice('cry', t + 0.02, 0.28, DEEP[o.v] ? 0.85 : rnd(0.95, 1.06), 0.35);
+}
+// Schritte, Hufe, Räder, Flügel: so oft wie Truppen laufen, gedeckelt, im Stereobild dort, wo sie gehen
+const MG = {bauer:'inf', bogen:'inf', moench:'inf', berserker:'inf', schwert:'mail', pike:'mail', paladin:'plate', boss:'plate', ritter:'horse', katapult:'wheel', drache:'wing'};
+const MRATE = {inf:1.9, mail:1.75, plate:1.45, horse:2.1, wheel:1.15, wing:1.5}, MCAP = {inf:4, mail:4, plate:3, horse:2, wheel:2, wing:2}, MACC = {};
+function marchTick(b, dt) {
+  if (!save.snd || !AC || !SB || !MASTER || save.vol.schritt < 0.01 || save.vol.master < 0.01) return;
+  const g = {}; for (const u of b.units) if (u.walk && u.hp > 0 && !(u.stun > 0) && MG[u.k]) (g[MG[u.k]] = g[MG[u.k]] || []).push(u);
+  for (const k in MRATE) {
+    const L = g[k]; if (!L) { MACC[k] = Math.random(); continue; }
+    MACC[k] += dt * MRATE[k] * Math.min(L.length, MCAP[k]);
+    while (MACC[k] >= 1) { MACC[k] -= 1; const u = L[(Math.random() * L.length) | 0]; marchSnd(k, u.x, AC.currentTime + Math.random() * 0.05, Math.min(1, 0.55 + 0.12 * L.length)); }
+  }
+}
+function marchSnd(k, x, t, v) {
+  const c = CURV, p = PAN; CURV = save.vol.schritt; PAN = panOf(x);
+  if (k === 'inf') play('step', t, 0.3 * v);
+  else if (k === 'mail') { play('step', t, 0.32 * v, 0.92); play('chain', t + 0.01, 0.13 * v); }
+  else if (k === 'plate') { play('step', t, 0.4 * v, 0.78); play('clank', t + 0.01, 0.12 * v); }
+  else if (k === 'horse') { [0, 0.075, 0.165].forEach((d, i) => play('hoof', t + d, (0.28 + i * 0.06) * v, rnd(0.95, 1.05))); play('chain', t + 0.06, 0.07 * v, 0.8); }
+  else if (k === 'wheel') play('wheel', t, 0.4 * v);
+  else if (k === 'wing') play('wing', t, 0.45 * v);
+  CURV = c; PAN = p;
+}
 function audioSetup() {
   if (SB) return;
   const sr = AC.sampleRate; SB = {};
-  const V = {clang:1, clash:4, swish:3, bow:3, thunk:3, snare:3, kick:2, crash:1, rubble:2, coin:2, creak:1, tick:1, bell:2, horn:1, roar:1, whoosh:2, latch:1};
-  for (const k in V) { SB[k] = []; for (let i = 0; i < V[k]; i++) SB[k].push(buf(G[k](sr))); }
-  SB.anvil = [buf(G.clang(sr, true))];
   MASTER = AC.createGain(); MASTER.gain.value = save.vol.master;
   const comp = AC.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4;
   MASTER.connect(comp); comp.connect(AC.destination);
@@ -769,26 +1024,42 @@ function audioSetup() {
   REV = AC.createConvolver(); const ir = AC.createBuffer(2, Math.floor(1.6 * sr), sr);
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / sr / 0.4); biq(d, sr, 'lp', 3500, 0.7); }
   REV.buffer = ir; WET = AC.createGain(); WET.gain.value = save.vol.hall * 0.45; const wet = WET; REV.connect(wet); wet.connect(comp);
+  // Klänge werden nach und nach im Hintergrund berechnet, damit nichts ruckelt; was sofort gebraucht wird, entsteht beim ersten Abspielen
+  const q = Object.keys(SVAR_ALL()); (function warm() { const k = q.shift(); if (!k) return; sbank(k); setTimeout(warm, 12); })();
+}
+const SVAR_ALL = () => Object.assign({clang:1, clash:4, swish:4, bow:3, thunk:3, snare:3, kick:2, crash:1, rubble:2, coin:2, creak:1, tick:1, bell:2, horn:1, roar:1, whoosh:2, latch:1, anvil:1}, SVAR);
+function sbank(k) {
+  if (SB[k]) return SB[k]; if (!G[k]) return null;
+  const sr = AC.sampleRate, n = SVAR_ALL()[k] || 2; SB[k] = [];
+  for (let i = 0; i < n; i++) SB[k].push(buf(G[k](sr)));
+  return SB[k];
 }
 function play(k, t, vol, rate) {
-  const list = SB[k]; if (!list) return;
+  const list = sbank(k); if (!list) return;
   const s = AC.createBufferSource(), g = AC.createGain();
   s.buffer = list[(Math.random() * list.length) | 0]; s.playbackRate.value = (rate || 1) * rnd(0.94, 1.06);
-  g.gain.value = vol * CURV; s.connect(g); g.connect(MASTER); g.connect(REV); s.start(t);
+  g.gain.value = vol * CURV * rnd(0.85, 1); s.connect(g);
+  let out = g; if (PAN && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = PAN; g.connect(p); out = p; }
+  out.connect(MASTER); out.connect(REV); s.start(Math.max(t, AC.currentTime));
 }
-function sfx(n) {
+function sfx(n, o) {
   if (!save.snd || !AC) return;
   audioSetup();
   CURV = save.vol[SCAT[n]] === undefined ? 1 : save.vol[SCAT[n]]; if (CURV < 0.01 || save.vol.master < 0.01) return;
   const t = AC.currentTime;
-  if (lastSnd[n] && t - lastSnd[n] < ({spawn:0.3, hit:0.08, bow:0.06, coin:0.08, castle:0.12, die:0.06}[n] || 0.05)) return; lastSnd[n] = t;
+  if (lastSnd[n] && t - lastSnd[n] < ({spawn:0.3, hit:0.07, bow:0.06, coin:0.08, castle:0.12, die:0.05, impact:0.06}[n] || 0.05)) return; lastSnd[n] = t;
+  PAN = o && o.x !== undefined ? panOf(o.x) : 0;
   switch (n) {
-    case 'hit': play('swish', t, 0.25); play('clash', t + 0.07, rnd(0.6, 0.75)); break;
+    case 'hit': sfxHit(o && o.a ? o : {a:'schwert', v:['bauer', 'schwert', 'ritter'][(Math.random() * 3) | 0]}, t); break;
+    case 'impact': sfxImpact(o, t); break;
+    case 'breath': play('roar', t, 0.4, 1.35); play('whoosh', t, 0.3, 1.2); break;
+    case 'march': for (let i = 0; i < 4; i++) marchSnd(['inf', 'mail', 'plate', 'horse'][i], W / 2, t + i * 0.32, 1); break;
+    case 'voice': voice('death', t, 0.5, 1, 0); break;
     case 'bow': play('bow', t, 0.55); break;
     case 'spawn': // Militär-Trommel: ra-ta-ta-BUMM
       play('snare', t, 0.22); play('snare', t + 0.07, 0.25); play('snare', t + 0.14, 0.3); play('snare', t + 0.24, 0.5); play('kick', t + 0.24, 0.7); break;
     case 'coin': play('coin', t, 0.25); break;
-    case 'die': play('thunk', t, 0.6); break;
+    case 'die': if (o && o.v) sfxDie(o.v, t); else play('thunk', t, 0.6); break;
     case 'castle': play('kick', t, 0.5, 0.8); play('rubble', t + 0.02, 0.45); break;
     case 'throw': play('creak', t, 0.6); break;
     case 'boom': play('kick', t, 0.9, 0.7); play('rubble', t + 0.03, 0.8); break;
@@ -898,7 +1169,8 @@ function sceneBattle(c, dt) {
     netBattleTick(dt);
     if (!B) return;
     let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; }
-  } else if (!paused && !res) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } }
+    if (!b.over) marchTick(b, dt);
+  } else if (!paused && !res) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
   else if (res) b.update(dt);
   drawBattleField(c, b);
   // HUD oben
@@ -1367,9 +1639,9 @@ class NetView {
       u.tx = W - num(a[3]); u.y = num(a[4]);
       const hp = num(a[5]); if (hp < u.hp) u.hit = 0.15; u.hp = Math.max(1, hp);
       u.walk = !!a[6];
-      if (num(a[7]) > 0 && u.atk <= 0.05) u.atk = num(a[7]) / 100;
+      if (num(a[7]) > 0 && u.atk <= 0.05) { u.atk = num(a[7]) / 100; this.atkSnd(u); }
     }
-    for (const id of [...this.map.keys()]) if (!keep.has(id)) this.map.delete(id);
+    for (const id of [...this.map.keys()]) if (!keep.has(id)) { const u = this.map.get(id); if (u.hp > 0 && UNITS[u.k]) sfx('die', {v:u.k, x:u.x}); this.map.delete(id); }
     this.units = [...this.map.values()];
     this.proj = (Array.isArray(s.p) ? s.p : []).filter(Array.isArray).map(a => ({k:PROJ_K[a[0]] || 'arrow', x0:W - num(a[1]), y0:num(a[2]), tx:W - num(a[3]), ty:num(a[4]), t:num(a[5]) / 100, dur:Math.max(0.05, num(a[6]) / 100), arc:num(a[7])}));
     for (const f of (Array.isArray(s.f) ? s.f : [])) {
@@ -1379,11 +1651,17 @@ class NetView {
       if (k === 'txt' && num(f[6]) !== -1) continue; // nur eigene Münzen anzeigen
       const LIFE = {txt:1, slash:0.45, holy:1, flame:0.8, heal:0.7, block:0.5, stun:0.8, spark:0.3};
       this.fx.push({k, x:W - num(f[2]), y:num(f[3]), s:String(f[4] || '').slice(0, 22), big:!!f[5], side:-num(f[6]), r:num(f[7]), t:0, col:'#ffd23f', life:LIFE[k] || (k === 'pow' ? (f[5] ? 1.3 : 0.5) : 0.6)});
-      if (k === 'txt') sfx('coin'); else if (k === 'boom') sfx('boom'); else if (k === 'pow' && !f[5]) sfx('hit'); else if (k === 'block') sfx('block');
+      if (k === 'txt') sfx('coin'); else if (k === 'boom') sfx('boom'); else if (k === 'block') sfx('block');
       else if (k === 'pow' && f[5] && num(f[6]) === 1) { const sk = ORDER.find(q => (SKILLS[q].n.toUpperCase() + '!') === f[4]); if (sk) sfx('sk_' + sk); }
     }
     if (s.rn && s.rn !== this.lastRn) for (let i = 0; i < 34; i++) this.fx.push({k:'rain', x:130 + Math.random() * 700, t:-Math.random() * 0.4, life:0.55});
     this.lastRn = s.rn || 0;
+  }
+  atkSnd(u) { // Gast im Duell: Klang aus dem Angriff ableiten, den der Gastgeber meldet
+    const d = UNITS[u.k]; if (!d) return;
+    if (d.proj) { sfx(d.proj === 'arrow' ? 'bow' : d.proj === 'holy' ? 'holy' : u.k === 'drache' ? 'breath' : 'throw', {x:u.x}); return; }
+    let tg = null, bd = 90; for (const e of this.units) if (e.side !== u.side && Math.abs(e.x - u.x) < bd) { bd = Math.abs(e.x - u.x); tg = e; }
+    sfx('hit', {a:u.k, v:tg ? tg.k : null, x:tg ? tg.x : u.x});
   }
   update(dt) {
     for (const f of this.fx) f.t += dt;
@@ -1558,7 +1836,7 @@ function sceneOnline(c) {
 
 // ---------- Einstellungen ----------
 let showSet = false, drag = null;
-const VOLS = [['master', 'Gesamtlautstärke', 'hit'], ['kampf', 'Schwert und Bogen', 'hit'], ['trommel', 'Truppen-Trommel', 'spawn'],
+const VOLS = [['master', 'Gesamtlautstärke', 'hit'], ['kampf', 'Waffen und Treffer', 'hit'], ['stimme', 'Schreie und Stimmen', 'voice'], ['schritt', 'Schritte und Hufe', 'march'], ['trommel', 'Truppen-Trommel', 'spawn'],
   ['burg', 'Burg und Katapult', 'boom'], ['menue', 'Münzen und Menü', 'coin'], ['hall', 'Hall (Burghof)', 'bow']];
 function drawSettings(c) {
   btns = [];
@@ -1569,7 +1847,7 @@ function drawSettings(c) {
   button(c, 470, 112, 120, 40, 'An', save.snd ? '#3f8a30' : '#8a6a4a', () => { save.snd = 1; store(); }, {size:20});
   button(c, 600, 112, 120, 40, 'Aus', save.snd ? '#8a6a4a' : '#c0392b', () => { save.snd = 0; store(); }, {size:20});
   VOLS.forEach(([k, label, pv], i) => {
-    const y = 186 + i * 46, sx = 470, sw = 250, v = save.vol[k];
+    const y = 180 + i * 33, sx = 470, sw = 250, v = save.vol[k];
     c.globalAlpha = save.snd ? 1 : 0.45;
     small(c, label, 200, y, '#5a3a22', 'left', 17);
     rr(c, sx, y - 6, sw, 12, 6); P(c, '#6b4426', 2.5);
@@ -1577,7 +1855,7 @@ function drawSettings(c) {
     circ(c, sx + sw * v, y, 13); P(c, '#e6d3a8', 3);
     small(c, Math.round(v * 100) + ' %', 792, y, '#5a3a22', 'right', 16);
     c.globalAlpha = 1;
-    btns.push({x:sx - 16, y:y - 22, w:sw + 32, h:44, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
+    btns.push({x:sx - 16, y:y - 16, w:sw + 32, h:32, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
   });
   button(c, 230, 448, 200, 44, 'Standard', '#8a6a4a', () => { save.vol = defVol(); applyVol(); store(); sfx('spawn'); }, {size:20});
   button(c, 530, 448, 200, 44, 'Fertig', '#3f8a30', () => { showSet = false; store(); }, {size:22});

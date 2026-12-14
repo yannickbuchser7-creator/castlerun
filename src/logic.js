@@ -293,7 +293,7 @@ function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
   deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:''}; }
-function defVol() { return {master:0.8, kampf:1, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
+function defVol() { return {master:0.8, kampf:1, stimme:0.8, schritt:0.6, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
   for (const k of (Array.isArray(d) ? d : [])) if (UNITS[k] && ORDER.includes(k) && !o.includes(k) && (!max || UNITS[k].unlock <= max) && o.length < DECK) o.push(k);
@@ -443,7 +443,7 @@ class Battle {
   get coins() { return this.S[1].coins; } get cool() { return this.S[1].cool; } get abil() { return this.S[1].abil; }
   get pshake() { return this.S[1].shake; } get eshake() { return this.S[-1].shake; }
   get deck() { return this.S[1].deck; }
-  snd(n) { if (this.sfx) this.sfx(n); }
+  snd(n, o) { if (this.sfx) this.sfx(n, o); }
   addFx(f) { f.id = ++this.fxid; this.fx.push(f); }
   unlocked(k, sd) { return UNITS[k].unlock <= this.S[sd || 1].max; }
   abilOn(sd) { return this.pvp || !!this.rk || this.S[sd || 1].max >= ABIL_UNLOCK; }
@@ -457,7 +457,7 @@ class Battle {
     sd = sd || 1;
     if (!this.canBuy(k, sd)) return false;
     const s = this.S[sd];
-    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.snd('spawn');
+    s.coins -= this.costOf(k, sd); s.cool[k] = this.cdOf(k, sd); this.snd('spawn', {x:sd > 0 ? PC_X + 60 : EC_X - 60});
     if (this.later(sd)) { this.hq.push({t:this.t + this.lag, a:'k', k, c:this.costOf(k, sd)}); return true; }
     this.place(k, sd);
     return true;
@@ -614,17 +614,17 @@ class Battle {
     this.S[killer].coins += r;
     if (killer > 0) this.kills++;
     this.addFx({k:'txt', x:e.x, y:GROUND + e.y - 64, s:'+' + r, col:'#ffd23f', t:0, life:1, side:killer});
-    this.snd(killer > 0 ? 'coin' : 'die');
+    this.snd('die', {v:e.k, x:e.x}); if (killer > 0) this.snd('coin');
     if (e.m.boom) {
       for (const f of this.units) if (f.side !== e.side && f.hp > 0 && Math.abs(f.x - e.x) < 70) this.hurt(f, e.dmg * 1.6, null);
-      this.addFx({k:'boom', x:e.x, y:GROUND + e.y - 24, t:0, life:0.5, fire:true}); this.snd('boom');
+      this.addFx({k:'boom', x:e.x, y:GROUND + e.y - 24, t:0, life:0.5, fire:true}); this.snd('boom', {x:e.x});
     }
   }
   hitCastle(side, d) {
     if (this.demo) return;
     if ((this.pvp || this.aiLvl || this.rk) && this.t > 90) d *= 1 + (this.t - 90) / 20; // Belagerung: Kämpfe dauern nicht ewig
     const s = this.S[side]; s.hp = Math.max(0, s.hp - d); s.shake = 0.2;
-    this.snd('castle');
+    this.snd('castle', {x:side > 0 ? PC_X : EC_X});
   }
   range(u) { return UNITS[u.k].range + (u.m.range || 0) + u.ax.range; }
   stepUnit(u, dt) {
@@ -676,7 +676,7 @@ class Battle {
     }
     if (Math.random() < 0.16) this.addFx({k:'pow', x: castle ? (u.side > 0 ? EC_X : PC_X) : (u.x + tgt.x) / 2,
       y: GROUND - 56 + Math.random() * 20, s: POWS[(Math.random() * POWS.length) | 0], t:0, life:0.5});
-    this.snd(u.k === 'berserker' || u.k === 'pike' ? 'chop' : 'hit');
+    this.snd('hit', {a:u.k, v:castle ? null : tgt.k, x:castle ? (u.side > 0 ? EC_X : PC_X) : tgt.x});
   }
   onHit(u, e, m, wall) {
     if (e.hp <= 0) return;
@@ -695,7 +695,7 @@ class Battle {
       t:-(o.delay || 0), dur: kind === 'stone' ? 1.1 : kind === 'fire' ? (u.k === 'katapult' ? 1.1 : 0.45) : kind === 'holy' ? 0.4 : 0.6,
       arc: kind === 'stone' || (kind === 'fire' && u.k === 'katapult') ? 120 : kind === 'arrow' || kind === 'farrow' ? 40 : 8,
       dmg, splash:(o.splash || d.splash || 0) + (d.splash || o.splash ? (u.m.splash || 0) : 0), castle, burn:o.burn || u.m.burn, pierce:u.m.pierce, big:o.big});
-    if (!o.delay) this.snd(kind === 'arrow' || kind === 'farrow' ? 'bow' : kind === 'holy' ? 'holy' : 'throw');
+    if (!o.delay) this.snd(kind === 'arrow' || kind === 'farrow' ? 'bow' : kind === 'holy' ? 'holy' : kind === 'fire' && u.k === 'drache' ? 'breath' : 'throw', {x:u.x});
   }
   stepProj(p, dt) {
     p.t += dt;
@@ -712,9 +712,10 @@ class Battle {
         if (m.stun && Math.random() < 0.2 && e.k !== 'boss') e.stun = 0.8;
       }
       this.addFx({k:'boom', x:p.tx, y:p.ty, t:0, life:p.big ? 0.8 : 0.5, fire:p.k === 'fire', big:p.big});
-      this.snd('boom');
+      this.snd('boom', {x:p.tx});
     } else if (!p.castle && p.tgt && p.tgt.hp > 0) {
       if (this.shielded(p.tgt)) { this.addFx({k:'block', x:p.tgt.x, y:p.ty, t:0, life:0.5}); this.snd('block'); return; }
+      if (p.k === 'arrow' || p.k === 'farrow') this.snd('impact', {v:p.tgt.k, x:p.tx});
       this.hurt(p.tgt, p.dmg * ctr(p.sk, p.tgt.k), src);
       if (p.burn) this.ignite(p.tgt, p.dmg * 0.3);
       if (m.stun && Math.random() < 0.2 && p.tgt.k !== 'boss' && p.tgt.hp > 0) p.tgt.stun = 0.8;
