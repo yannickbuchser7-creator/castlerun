@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_VER="614d7d36887c";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="35e933da9212";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -66,12 +66,15 @@ const UNITS = {
   moench:   {name:'Mönch',          cost:50,  hp:80,   dmg:7,  rate:1.4, range:130, speed:36, cd:3,   unlock:8,  r:12, proj:'holy', cls:'unt'},
   pike:     {name:'Pikenier',       cost:60,  hp:160,  dmg:19, rate:1.0, range:44,  speed:36, cd:2.5, unlock:10, r:14, cls:'speer'},
   ritter:   {name:'Ritter',         cost:110, hp:340,  dmg:32, rate:1.0, range:32,  speed:72, cd:4,   unlock:18, r:22, cls:'kav'},
-  katapult: {name:'Katapult',       cost:160, hp:200,  dmg:55, rate:3.2, range:310, speed:22, cd:7,   unlock:28, r:22, proj:'stone', splash:44, siege:3, cls:'bel'},
+  katapult: {name:'Katapult',       cost:160, hp:200,  dmg:55, rate:3.2, range:310, speed:22, cd:7,   unlock:28, r:22, proj:'stone', splash:44, siege:1.5, cls:'bel'},
   berserker:{name:'Berserker',      cost:85,  hp:180,  dmg:27, rate:0.75,range:26,  speed:54, cd:3.5, unlock:35, r:15, cls:'inf'},
   paladin:  {name:'Paladin',        cost:250, hp:950,  dmg:58, rate:1.1, range:34,  speed:34, cd:9,   unlock:42, r:18, cls:'inf'},
   drache:   {name:'Drache',         cost:420, hp:1500, dmg:45, rate:1.0, range:130, speed:42, cd:12,  unlock:60, r:26, proj:'fire', splash:36, fly:true, cls:'flug'},
   boss:     {name:'Schwarzer Ritter',cost:400,hp:1300, dmg:50, rate:1.4, range:40,  speed:26, cd:0,   unlock:999, r:28, cls:'inf'}
 };
+// Katapult an Burgen (14.12., yanko: geskillt zerstörte es eine Burg mit 2 Schüssen): ein Treffer höchstens 10 % der Burg,
+// also immer mindestens 10 Treffer für eine volle Burg, egal wie hoch Stufe, Kaserne, Skillbaum oder Brandgeschoss sind
+const SIEGE_CAP = 0.1;
 const ORDER = ['bauer','schwert','bogen','moench','pike','ritter','katapult','berserker','paladin','drache'];
 const KIDX = ORDER.concat(['boss']);
 const PROJ_K = ['arrow','stone','fire','holy','farrow'];
@@ -155,7 +158,7 @@ const TREES = {
     {n:'Anführer', c:'#ffb02e', nodes:[N('Banner', {skcd:0.1}, '−10 % Abklingzeit Schildwall'), N('Ehrenkodex', {regen:0.006}, 'heilt 0,6 % pro Sekunde'), N('Feldherr', {aura:1}, 'Verbündete in der Nähe: +15 % Schaden')]}
   ],
   katapult: [
-    {n:'Belagerer', c:'#8a6a3a', nodes:[N('Schwere Steine', {siege:0.2}, '+20 % Schaden an Burgen'), N('Gegengewicht', {range:15}, '+15 Reichweite'), N('Mauerbrecher', {siege:0.8}, '+80 % Schaden an Burgen')]},
+    {n:'Belagerer', c:'#8a6a3a', nodes:[N('Schwere Steine', {siege:0.05}, '+5 % Schaden an Burgen'), N('Gegengewicht', {range:15}, '+15 Reichweite'), N('Mauerbrecher', {siege:0.15}, '+15 % Schaden an Burgen (höchstens 10 % der Burg pro Treffer)')]},
     {n:'Artillerist', c:'#e0442f', nodes:[N('Splitter', {splash:8}, '+8 Wirkungsradius'), N('Pulver', {dmg:0.1}, '+10 % Schaden'), N('Brandsatz', {burn:1}, 'Einschläge setzen in Brand')]},
     {n:'Mechaniker', c:'#3f8a30', nodes:[N('Gute Räder', {speed:0.15}, '+15 % Tempo'), N('Verstärkt', {hp:0.15}, '+15 % Leben'), N('Schnellladung', {rate:0.3}, '+30 % Angriffstempo')]}
   ],
@@ -714,10 +717,12 @@ class Battle {
       this.addFx({k:'boom', x:e.x, y:GROUND + e.y - 24, t:0, life:0.5, fire:true}); this.snd('boom', {x:e.x});
     }
   }
-  hitCastle(side, d) {
+  hitCastle(side, d, cap) {
     if (this.demo) return;
     if ((this.pvp || this.aiLvl || this.rk) && this.t > 90) d *= 1 + (this.t - 90) / 20; // Belagerung: Kämpfe dauern nicht ewig
-    const s = this.S[side]; s.hp = Math.max(0, s.hp - d); s.shake = 0.2;
+    const s = this.S[side];
+    if (cap) d = Math.min(d, s.hpMax * cap); // Belagerungswaffen: ein Treffer nimmt höchstens diesen Anteil der Burg
+    s.hp = Math.max(0, s.hp - d); s.shake = 0.2;
     this.snd('castle', {x:side > 0 ? PC_X : EC_X});
   }
   range(u) { return UNITS[u.k].range + (u.m.range || 0) + u.ax.range; }
@@ -788,7 +793,7 @@ class Battle {
       ty: castle ? GROUND - 70 : GROUND + tgt.y - (UNITS[tgt.k].fly ? 70 : 24),
       t:-(o.delay || 0), dur: kind === 'stone' ? 1.1 : kind === 'fire' ? (u.k === 'katapult' ? 1.1 : 0.45) : kind === 'holy' ? 0.4 : 0.6,
       arc: kind === 'stone' || (kind === 'fire' && u.k === 'katapult') ? 120 : kind === 'arrow' || kind === 'farrow' ? 40 : 8,
-      dmg, splash:(o.splash || d.splash || 0) + (d.splash || o.splash ? (u.m.splash || 0) : 0), castle, burn:o.burn || u.m.burn, pierce:u.m.pierce, big:o.big});
+      dmg, cap: castle && d.siege ? SIEGE_CAP : 0, splash:(o.splash || d.splash || 0) + (d.splash || o.splash ? (u.m.splash || 0) : 0), castle, burn:o.burn || u.m.burn, pierce:u.m.pierce, big:o.big});
     if (!o.delay) this.snd(kind === 'arrow' || kind === 'farrow' ? 'bow' : kind === 'holy' ? 'holy' : kind === 'fire' && u.k === 'drache' ? 'breath' : 'throw', {x:u.x});
   }
   stepProj(p, dt) {
@@ -797,7 +802,7 @@ class Battle {
     if (p.t < p.dur) return;
     p.done = true;
     const src = p.src && p.src.hp > 0 ? p.src : null, m = (p.src && p.src.m) || {};
-    if (p.castle) this.hitCastle(-p.side, p.dmg);
+    if (p.castle) this.hitCastle(-p.side, p.dmg, p.cap);
     if (p.splash) {
       for (const e of this.units) if (e.side !== p.side && e.hp > 0 && Math.abs(e.x - p.tx) <= p.splash) {
         if (this.shielded(e)) continue;
