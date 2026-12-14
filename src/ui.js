@@ -1302,7 +1302,7 @@ function sceneTitle(c, dt) {
   button(c, W / 2 - 316, 262, 304, 66, 'Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:34});
   button(c, W / 2 + 12, 262, 304, 66, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:34});
   if (save.chests.length) { circ(c, W / 2 + 306, 266, 15); P(c, '#e0442f', 3); txt(c, String(save.chests.length), W / 2 + 306, 267, 18, '#fff'); }
-  button(c, W / 2 - 316, 342, 152, 54, 'Krieger', '#b8862b', () => go('krieger'), {size:24});
+  button(c, W / 2 - 316, 342, 152, 54, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20});
   button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
   button(c, W / 2 + 4, 342, 152, 54, 'Bestenliste', '#1f7a6a', openTop, {size:22});
   button(c, W / 2 + 164, 342, 152, 54, 'Online-Duell', '#c0392b', () => go('online'), {size:21});
@@ -2463,7 +2463,7 @@ function skillBadge(c, b, k, x, y) {
 let kSel = 'bauer', kTab = 'baum', kMsg = null;
 function sceneKrieger(c, dt) {
   drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.5)'; FULL(c);
-  txt(c, 'Krieger', 166, 32, 40, '#ffe14d');
+  txt(c, 'Fähigkeitsbaum', 190, 32, 40, '#ffe14d');
   goldBadge(c, W - 166, 8);
   ORDER.forEach((k, i) => {
     const x = 14 + (i % 2) * 158, y = 62 + ((i / 2) | 0) * 80, w = 152, h = 74, sel = k === kSel, inDeck = save.deck.includes(k);
@@ -2655,7 +2655,7 @@ function drawResultRanked(c) {
   else small(c, 'Kein Problem: Bei der Niederlage verlierst du nur wenige Punkte.', W / 2, 346, '#5a3a22');
   button(c, W / 2 - 230, 396, 140, 58, 'Rangliste', '#8a6a4a', () => go('ranked'), {size:22});
   if (save.chests.length) button(c, W / 2 - 75, 396, 150, 58, 'Truhe öffnen', '#3f8a30', () => openChestScene('ranked'), {size:22});
-  else button(c, W / 2 - 75, 396, 150, 58, 'Krieger', '#b8862b', () => go('krieger'), {size:22});
+  else button(c, W / 2 - 75, 396, 150, 58, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20});
   button(c, W / 2 + 90, 396, 140, 58, 'Nächster', '#c0392b', startSearch, {size:24});
 }
 let CH = null, chestBack = 'ranked';
