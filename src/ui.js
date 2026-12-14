@@ -1169,7 +1169,8 @@ function sceneBattle(c, dt) {
   const b = B;
   if (b.pvp) {
     netBattleTick(dt);
-    if (!B) return;
+    if (res) netRematchTick(dt);
+    if (B !== b) return; // Revanche gestartet oder Duell abgebrochen
     let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; }
     if (!b.over) marchTick(b, dt);
   } else if (!paused && !res) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
@@ -1276,9 +1277,16 @@ function drawResult(c) {
     return;
   }
   if (res.pvp) {
-    txt(c, 'Duelle: ' + (save.pvpW || 0) + ' Siege, ' + (save.pvpL || 0) + ' Niederlagen', W / 2, y + 10, 22, '#5a3a22', 'center', '#d9c294');
-    button(c, W / 2 - 230, 396, 210, 58, 'Zur Lobby', '#8a6a4a', () => go('online'), {size:24});
-    button(c, W / 2 + 20, 396, 210, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+    txt(c, 'Duelle: ' + (save.pvpW || 0) + ' Siege, ' + (save.pvpL || 0) + ' Niederlagen', W / 2, y + 2, 22, '#5a3a22', 'center', '#d9c294');
+    const rv = NET.mr ? rvOpp() : null, nx = (NET.round || 1) + 1, they = rv === nx, me = NET.rvMe === nx, fr = NET.oppGone ? rvFriend() : null;
+    if (NET.oppGone) small(c, NET.oppGone, W / 2, y + 36, '#8f2114', 'center', 16);
+    else if (they && !me) txt(c, shortName(NET.oppName) + ' will eine Revanche!', W / 2, y + 36, 22 + Math.sin(T * 6), '#2f7de1', 'center', '#d9c294');
+    else if (me) small(c, 'Revanche angefragt. Warte auf ' + shortName(NET.oppName) + ' …', W / 2, y + 36, '#5a3a22', 'center', 16);
+    else if (NET.mr) small(c, 'Revanche: gleicher Modus (' + (B && B.dm ? 'mit' : 'ohne') + ' Skillbaum), beide müssen zustimmen.', W / 2, y + 36, '#5a3a22', 'center', 14);
+    button(c, W / 2 - 230, 396, 140, 58, 'Lobby', '#8a6a4a', () => go('online'), {size:24});
+    button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+    if (fr) button(c, W / 2 + 90, 396, 140, 58, 'Neu fordern', '#c0392b', () => { go('online'); frChallenge(fr); }, {size:20});
+    else button(c, W / 2 + 90, 396, 140, 58, they && !me ? 'Annehmen' : me ? 'Warte …' : 'Revanche', they && !me ? '#3f8a30' : '#c0392b', rematchAsk, {size:they && !me ? 24 : 22, off:!NET.mr || !!NET.oppGone || me});
     return;
   }
   const nx = res.win && res.L < MAXLV;
@@ -1502,7 +1510,7 @@ async function startMatch(role, p) {
   if (NET.match) return;
   NET.role = role; NET.oppPeer = p.peer; NET.oppName = peerName(p);
   NET.match = 'm-' + san(role === 'h' ? NET.myPeer : p.peer);
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = '';
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; rvReset();
   lobbyPresence(); scene = 'netwait';
   try {
     NET.mr = await NET.room.join(NET.match);
@@ -1513,10 +1521,50 @@ async function startMatch(role, p) {
 function duelToast(dm, host) { toast = {s:'Duell ' + (dm ? 'mit' : 'ohne') + ' Skillbaum' + (host ? '' : ' (vom Gastgeber gewählt)') + '. Beide gleich stark.', t:3.5}; }
 function netAbort(msg) { netLeaveMatch(); NET.msg = msg; B = null; res = null; scene = 'online'; }
 function netLeaveMatch() {
-  if (NET.mr) { NET.mr.leave().catch(() => {}); }
+  const mr = NET.mr, bye = !!(mr && res && res.pvp && !NET.oppGone), peer = bye && NET.p2p ? NET.peer : null;
+  if (mr) {
+    if (bye) { // Ergebnis-Bildschirm verlassen: dem Gegner sagen, dass keine Revanche kommt, dann trennen
+      mr.presence({rv:-1}).catch(() => {});
+      setTimeout(() => { mr.leave().catch(() => {}); if (peer) { try { peer.destroy(); } catch (e) {} } }, 1500);
+    } else mr.leave().catch(() => {});
+  }
+  if (peer) NET.peer = null;
   NET.mr = null; NET.match = null; NET.chal = null; NET.acc = null; NET.mpeers = []; if (NET.p2p) p2pReset(); lobbyPresence();
 }
-function netEndMatch() { setTimeout(() => { if (NET.mr && (!B || res)) { NET.mr.leave().catch(() => {}); NET.mr = null; NET.match = null; if (NET.p2p) p2pReset(); lobbyPresence(); } }, 3000); }
+// ---- Revanche: Die Verbindung bleibt nach dem Duell offen. Beide tippen auf «Revanche», dann startet die nächste Runde im gleichen Modus. ----
+function rvReset() { NET.round = 1; NET.rvMe = 0; NET.rvSeen = 0; NET.oppGone = ''; NET.endAt = 0; NET.goneT = 0; }
+function netEndMatch() { NET.endAt = performance.now(); NET.goneT = 0; }
+function netQuiet() { if (NET.mr) NET.mr.leave().catch(() => {}); NET.mr = null; NET.match = null; NET.mpeers = []; if (NET.p2p) p2pReset(); lobbyPresence(); }
+function rvOpp() { const o = oppInMatch(); return o ? (+o.presence.rv || 0) : null; }
+function rematchAsk() {
+  if (!NET.mr || NET.oppGone || NET.rvMe > NET.round) return;
+  NET.rvMe = NET.round + 1; NET.mr.presence({rv:NET.rvMe}).catch(() => {}); sfx('coin');
+}
+function rvFriend() { const uid = NET.oppUid || (NET.dTarget && NET.dTarget.uid); return FB && NET.uid && uid ? (save.fr || []).find(f => f.uid === uid) : null; }
+function netRematchTick(dt) {
+  if (!NET.mr || NET.oppGone || !res || !res.pvp) return;
+  const now = performance.now(), o = oppInMatch(), rv = o ? (+o.presence.rv || 0) : 0;
+  NET.goneT = o ? 0 : (NET.goneT || 0) + dt;
+  if (rv < 0 || NET.goneT > 5) { NET.oppGone = shortName(NET.oppName) + ' hat das Duell verlassen.'; netQuiet(); return; }
+  if (NET.endAt && now - NET.endAt > 120000) { NET.oppGone = 'Keine Revanche: Die Zeit ist abgelaufen.'; netLeaveMatch(); return; }
+  if (rv === NET.round + 1 && NET.rvSeen !== rv) { NET.rvSeen = rv; if (NET.rvMe !== rv) sfx('boss'); }
+  if (NET.rvMe !== NET.round + 1 || rv !== NET.round + 1) return;
+  if (NET.role === 'h') { // Gastgeber startet die neue Runde, gleicher Modus wie vorher
+    const lag = B.lag || 0.2, dm = B.dm;
+    if (!o.presence.lo) return;
+    NET.round++;
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!dm}); B.sfx = sfx; B.lag = lag;
+    NET.lastOpp = now; NET.push = 0;
+  } else { // Gast wartet auf den ersten Spielstand der neuen Runde
+    const st = o.presence.st;
+    if (!st || (+st.rd || 1) !== NET.round + 1 || !o.presence.lo) return;
+    NET.round++; NET.cmds = [];
+    B = new NetView(loadout(save), o.presence.lo);
+    NET.lastSnap = now; B.apply(st); NET.lastSt = st; NET.rPt = +st.pt || 0;
+  }
+  res = null; endTimer = 0; NET.endAt = 0; oppView = false;
+  toast = {s:'Revanche! Runde ' + NET.round + ', wieder ' + (B.dm ? 'mit' : 'ohne') + ' Skillbaum.', t:3};
+}
 function oppInMatch() { if (NET.p2p) return NET.mr && NET.mr.theirs ? {isMe:false, presence:NET.mr.theirs} : null; return NET.mpeers.find(p => !p.isMe && p.presence && p.presence.role === (NET.role === 'h' ? 'g' : 'h')); }
 NET.cmd = a => {
   NET.seq++; NET.cmds.push([NET.seq, a]); if (NET.cmds.length > 10) NET.cmds.shift();
@@ -1575,12 +1623,12 @@ function netBattleTick(dt) {
     }
     if ((NET.push -= dt) <= 0 && NET.mr) {
       NET.push = NET.mr.relay ? 0.45 : 0.12;
-      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now);
+      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now); st.rd = NET.round || 1;
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
     }
   } else {
-    if (o && o.presence.st && o.presence.st !== NET.lastSt) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
+    if (o && o.presence.st && o.presence.st !== NET.lastSt && (+o.presence.st.rd || 1) === (NET.round || 1)) { NET.lastSt = o.presence.st; B.apply(o.presence.st); NET.lastSnap = now; NET.rPt = +o.presence.st.pt || 0; }
     if (!B.over && now - NET.lastSnap > 8000) { B.over = B.pc / B.pcMax > B.ec / B.ecMax ? 1 : -1; B.note = 'Verbindung zu ' + shortName(NET.oppName) + ' verloren. Gewertet nach Burg-Leben.'; }
   }
 }
@@ -1687,7 +1735,7 @@ function p2pBoot() {
   scene = 'online'; p2pJoin(m[1]);
 }
 function p2pHost(code) {
-  if (!code) { p2pReset(); NET.msg = ''; code = Math.random().toString(36).slice(2, 8); NET.copied = ''; }
+  if (!code) { p2pReset(); NET.msg = ''; code = Math.random().toString(36).slice(2, 8); NET.copied = ''; NET.oppUid = ''; }
   else if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} }
   const peer = new Peer('castlerun-' + code, {debug:0});
   NET.peer = peer; NET.hosting = true; NET.code = code;
@@ -1711,7 +1759,7 @@ function p2pHostRevive() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && NET.p2p) setTimeout(p2pHostRevive, 300); });
 function p2pJoin(code, relayTo) {
-  p2pReset(); NET.msg = ''; NET.joining = true;
+  p2pReset(); NET.msg = ''; NET.joining = true; NET.oppUid = relayTo || '';
   if (relayTo && FB && NET.uid) setTimeout(() => { if (NET.joining && !NET.match) { NET.joining = false; startMatchRelay('g', code, relayTo); } }, 6000);
   const peer = new Peer({debug:0}); NET.peer = peer;
   const t0 = Date.now(); let tries = 0;
@@ -1741,7 +1789,7 @@ function p2pJoin(code, relayTo) {
 function startMatchP2P(role, conn) {
   if (NET.match) return;
   NET.role = role; NET.match = 'p2p'; NET.hosting = false; NET.oppName = 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0; rvReset();
   const R = {theirs:null, mine:{}, conn};
   conn.on('data', d => {
     if (!d || typeof d !== 'object' || !d.p || typeof d.p !== 'object') return;
@@ -2409,8 +2457,8 @@ function startMatchRelay(role, code, otherUid) {
   if (NET.match) return;
   if (NET.peer) { try { NET.peer.destroy(); } catch (e) {} NET.peer = null; }
   NET.hosting = false; NET.joining = false;
-  NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner';
-  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0;
+  NET.role = role; NET.match = 'relay'; NET.oppName = NET.dTarget ? NET.dTarget.user : 'Gegner'; NET.oppUid = otherUid;
+  NET.seq = 0; NET.cmds = []; NET.ack = 0; NET.rPt = 0; NET.lastSt = null; NET.waitT = 0; NET.msg = ''; NET.resend = 0; rvReset();
   const R = {theirs:null, mine:{}, relay:true, dirty:true, alive:true, lastAt:0, busy:false};
   const tick = async () => {
     if (!R.alive) return;
