@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_VER="5950576d975f";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="45199faba104";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -365,7 +365,7 @@ const POWS = ['POW!','BAM!','KLONK!','ZACK!','WUMMS!'];
 function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
-  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10}; }
+  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10, ddk:[]}; }
 function defVol() { return {master:0.8, kampf:1, stimme:0.8, schritt:0.6, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
@@ -381,6 +381,7 @@ function fixSave(s) {
   o.vol = Object.assign(defVol(), (s && s.vol) || {});
   for (const k in o.vol) o.vol[k] = Math.max(0, Math.min(1, +o.vol[k] || 0));
   o.deck = cleanDeck(o.deck);
+  o.ddk = cleanDeck(o.ddk); // eigenes Duell-Deck (alle Krieger wählbar), leer = wie Feldzug-Deck
   if (!o.deck.length) { const un = ORDER.filter(k => UNITS[k].unlock <= o.max); o.deck = un.length > DECK ? un.slice(-DECK) : ORDER.slice(0, DECK); }
   o.tr = defTr(); for (const k of ORDER) if (s && s.tr && trValid(s.tr[k], spFor(o.ul[k]))) o.tr[k] = s.tr[k].slice();
   o.sk = {}; o.skin = {};
@@ -417,7 +418,13 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
+// Duell-Deck: frei gewählte 8 Krieger (im Duell sind alle 10 verfügbar), sonst das Feldzug-Deck, aufgefüllt
+function duelDeck(sv) {
+  const d = cleanDeck(sv.ddk && sv.ddk.length ? sv.ddk : sv.deck);
+  for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
+  return d;
+}
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), dk:duelDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
 function rankedLo(deck, tr, skin, lv) { // gleiche Burg für beide; lv = eigene Krieger-Stufen (Rangliste), ohne lv alle Stufe 10 (Duell)
   const ul = {}; ORDER.forEach(k => ul[k] = lv ? Math.max(1, Math.min(UMAX, Math.floor(+lv[k]) || 1)) : 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -430,7 +437,7 @@ function progressScore(s) {
 }
 // Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
 // ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
-const DUEL_V = 4; // 4: Startsignal vor dem Duell
+const DUEL_V = 5; // 4: eigenes Duell-Deck (lo.dk), 5: Startsignal vor dem Duell
 function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
   a = trValid(a) ? a.slice() : trNew();
   const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
@@ -441,7 +448,7 @@ function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzt
 function duelLo(lo, tree) {
   const tr = {}, skin = {};
   for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
-  const d = cleanDeck(lo && lo.deck);
+  const d = cleanDeck(lo && (Array.isArray(lo.dk) && lo.dk.length ? lo.dk : lo.deck));
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   const o = rankedLo(d, tr, skin); o.cs = lo && CASTLE_BY[lo.cs] ? lo.cs : ''; o.ti = lo && titleOk(lo.ti) ? lo.ti : '';
   return o;
@@ -2103,7 +2110,7 @@ function kronenBadge(c, x, y) {
 }
 function small(c, s, x, y, col, align, sz) { c.font = (sz || 15) + 'px system-ui, sans-serif'; c.fillStyle = col || '#e6d3a8'; c.textAlign = align || 'center'; c.textBaseline = 'middle'; c.fillText(s, x, y); }
 function go(s) {
-  oppView = false;
+  oppView = false; deckEd = null;
   if (B && B.pvp) netLeaveMatch();
   scene = s; paused = false; if (s !== 'battle') { B = null; res = null; }
 }
@@ -2320,9 +2327,9 @@ function drawResult(c) {
     if (NET.oppGone) small(c, NET.oppGone, W / 2, y + 36, '#8f2114', 'center', 16);
     else if (they && !me) txt(c, shortName(NET.oppName) + ' will eine Revanche!', W / 2, y + 36, 22 + Math.sin(T * 6), '#2f7de1', 'center', '#d9c294');
     else if (me) small(c, 'Revanche angefragt. Warte auf ' + shortName(NET.oppName) + ' …', W / 2, y + 36, '#5a3a22', 'center', 16);
-    else if (NET.mr) small(c, 'Revanche: gleicher Modus (' + (B && B.dm ? 'mit' : 'ohne') + ' Skillbaum), beide müssen zustimmen.', W / 2, y + 36, '#5a3a22', 'center', 14);
+    else if (NET.mr) small(c, 'Revanche: gleicher Modus (' + (B && B.dm ? 'mit' : 'ohne') + ' Skillbaum), beide müssen zustimmen. Vorher kannst du dein Deck ändern.', W / 2, y + 36, '#5a3a22', 'center', 13);
     button(c, W / 2 - 230, 396, 140, 58, 'Lobby', '#8a6a4a', () => go('online'), {size:24});
-    button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+    button(c, W / 2 - 75, 396, 150, 58, 'Deck ändern', '#b8862b', openDeckEd, {size:21, off:me});
     if (fr) button(c, W / 2 + 90, 396, 140, 58, 'Neu fordern', '#c0392b', () => { go('online'); frChallenge(fr); }, {size:20});
     else button(c, W / 2 + 90, 396, 140, 58, they && !me ? 'Annehmen' : me ? 'Warte …' : 'Revanche', they && !me ? '#3f8a30' : '#c0392b', rematchAsk, {size:they && !me ? 24 : 22, off:!NET.mr || !!NET.oppGone || me});
     return;
@@ -2549,7 +2556,7 @@ function resolveNames(peers) {
   NET.user.profiles(ids).then(ps => { for (const id of ids) NET.names[id] = (ps && ps[id] && ps[id].name) || 'Spieler'; }).catch(() => {});
 }
 function peerName(p) { return (p && p.by && NET.names[p.by]) || 'Spieler'; }
-const V2KEYS = ['deck', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen', 'pity', 'csk', 'cs', 'tis', 'ti', 'cb', 'lg'];
+const V2KEYS = ['deck', 'ddk', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen', 'pity', 'csk', 'cs', 'tis', 'ti', 'cb', 'lg'];
 function v2Score(o) { if (!o) return -1; let n = (o.gold || 0) + ((o.rk && (o.rk.w + o.rk.l)) || 0) * 50 + ((o.chests && o.chests.length) || 0) * 40 + ((o.csk && o.csk.length) || 0) * 400 + ((o.tis && o.tis.length) || 0) * 300; for (const k in (o.sk || {})) n += (o.sk[k] || []).length * 60; return n; }
 async function cloudLoad() {
   const key = KEY + '_' + NET.uid, local2 = loadSave(key), local = local2 || loadSave(KEY_V1 + '_' + NET.uid);
@@ -2979,8 +2986,55 @@ function sceneOnline(c) {
     else small(c, 'Im Duell sind beide gleich stark: alle Krieger auf Stufe 10, gleiche Burg. Sieg: 12 Kronen, Niederlage: 4 Kronen.', W / 2, 432, '#5a3a22');
   }
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => { NET.chal = null; NET.msg = ''; if (NET.p2p) p2pReset(); lobbyPresence(); go('title'); }, {size:24});
+  button(c, 180, 470, 142, 56, 'Duell-Deck', '#b8862b', openDeckEd, {size:20});
   button(c, W / 2 - 150, 470, 300, 56, 'Duell ' + (save.dtree ? 'mit' : 'ohne') + ' Skillbaum', save.dtree ? '#7a4fb0' : '#5a7a3a', () => { save.dtree = save.dtree ? 0 : 1; store(); toast = {s:save.dtree ? 'Mit Skillbaum: beide haben 10 Punkte je Krieger, jeder wählt seine Äste.' : 'Ohne Skillbaum: jeder Krieger ist auf beiden Seiten exakt gleich stark.', t:3.5}; }, {size:20});
   button(c, W - 200, 470, 180, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+}
+
+// ---------- Duell-Deck bearbeiten (Online-Menü und zwischen Revanchen) ----------
+// Im Duell sind alle 10 Krieger verfügbar, alle auf Stufe 10. Man wählt 8. Der Gegner sieht das Deck erst im Kampf.
+var deckEd = null; // var: wird schon in go() gebraucht
+function openDeckEd() {
+  if (NET.rvMe > (NET.round || 1) && res && res.pvp) return; // Revanche schon angefragt: Deck steht fest
+  deckEd = {d:duelDeck(save), scene, msg:null};
+}
+function deckEdSave() {
+  save.ddk = deckEd.d.slice(); store(); deckEd = null;
+  if (NET.mr) NET.mr.presence({lo:loadout(save)}).catch(() => {}); // für die nächste Revanche
+  toast = {s:'Duell-Deck gespeichert.', t:2};
+}
+function drawDeckEd(c, dt) {
+  const E = deckEd;
+  if (E.scene !== scene || (res && res.pvp && NET.rvMe > (NET.round || 1))) { deckEd = null; return; }
+  btns = [];
+  c.fillStyle = 'rgba(20,12,6,.65)'; FULL(c);
+  panel(c, 90, 22, 780, 496);
+  txt(c, 'Duell-Deck', W / 2, 58, 40, '#ffe14d');
+  small(c, 'Im Duell hast du alle Krieger, alle auf Stufe 10. Wähle ' + DECK + '. Dein Gegner sieht sie erst im Kampf.', W / 2, 92, '#5a3a22', 'center', 14);
+  ORDER.forEach((k, i) => {
+    const x = 112 + (i % 5) * 150, y = 110 + ((i / 5) | 0) * 168, w = 140, h = 158, on = E.d.includes(k), big = k === 'ritter' || k === 'drache' || k === 'katapult';
+    rr(c, x, y, w, h, 12); P(c, on ? '#f6e0a0' : '#b5a68a', on ? 3.5 : 2);
+    if (on) { rr(c, x, y, w, h, 12); c.strokeStyle = '#3f8a30'; c.lineWidth = 3; c.stroke(); }
+    c.save(); rr(c, x + 3, y + 3, w - 6, h - 50, 10); c.clip();
+    if (!on) c.globalAlpha = 0.45;
+    drawUnit(c, {k, side:1, x:0, y:0, anim:on ? T : 1, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + w / 2 - (k === 'drache' ? 6 : 0), y + 102, big ? 0.7 : 1);
+    c.restore(); c.globalAlpha = 1;
+    txt(c, UNITS[k].name, x + w / 2, y + h - 36, UNITS[k].name.length > 12 ? 16 : 19, '#5a3a22', 'center', on ? '#f6e0a0' : '#b5a68a');
+    small(c, CLS[UNITS[k].cls], x + w / 2, y + h - 19, '#7a5a3a', 'center', 11);
+    if (on) { circ(c, x + w - 16, y + 16, 12); P(c, '#3f8a30', 2); txt(c, '✓', x + w - 16, y + 17, 15, '#fff'); }
+    btns.push({x, y, w, h, fn:() => {
+      if (on) E.d = E.d.filter(q => q !== k);
+      else if (E.d.length >= DECK) { E.msg = {s:'Das Deck ist voll (' + DECK + '). Nimm zuerst einen Krieger heraus.', t:2.5}; return; }
+      else E.d.push(k);
+    }});
+  });
+  const n = E.d.length, ok = n === DECK;
+  txt(c, n + ' / ' + DECK + ' Krieger', 562, 462, 24, ok ? '#3f8a30' : '#c0392b', 'center', '#d9c294');
+  button(c, 112, 444, 160, 50, 'Abbrechen', '#8a6a4a', () => { deckEd = null; }, {size:22});
+  button(c, 286, 448, 150, 42, 'Wie Feldzug', '#8a6a4a', () => { E.d = duelDeck({deck:save.deck}); }, {size:18});
+  button(c, 688, 444, 160, 50, 'Speichern', '#3f8a30', deckEdSave, {size:24, off:!ok});
+  if (!ok) small(c, 'Noch ' + (DECK - n) + ' wählen', 562, 488, '#8f2114', 'center', 13);
+  if (E.msg && (E.msg.t -= dt) > 0) { panel(c, W / 2 - 280, 236, 560, 54, '#e6d3a8'); txt(c, E.msg.s, W / 2, 264, 19, '#c0392b'); }
 }
 
 // ---------- Einstellungen ----------
@@ -3686,7 +3740,7 @@ function sceneKrieger(c, dt) {
   button(c, 14, 472, 150, 54, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, 176, 472, 140, 54, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:22});
   small(c, 'Deck: ' + save.deck.length + ' / ' + DECK + ' Krieger', 638, 498, '#ffe14d', 'center', 15);
-  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: alle Krieger, gleiche Stufe.', 638, 518, '#e6d3a8', 'center', 12);
+  small(c, 'Feldzug: Deck, aufgefüllt mit freigeschalteten Kriegern. Duell: eigenes Duell-Deck (im Online-Menü), alle Stufe 10.', 638, 518, '#e6d3a8', 'center', 12);
   if (kMsg && (kMsg.t -= dt) > 0) { panel(c, W / 2 - 280, 200, 560, 54, '#e6d3a8'); txt(c, kMsg.s, W / 2, 228, 20, '#c0392b'); }
 }
 
@@ -4082,7 +4136,7 @@ async function updCheck() {
   } catch (e) {}
 }
 function updSafe() {
-  if (showSet || TUT || DLG.classList.contains('on')) return false;
+  if (showSet || deckEd || TUT || DLG.classList.contains('on')) return false;
   if (!['title', 'map', 'shop', 'krieger', 'ranked', 'top', 'online', 'pracht'].includes(scene)) return false;
   if (NET.match || NET.mr || NET.joining || NET.hosting || NET.invite || NET.chal || NET.acc) return false;
   return true;
@@ -4129,7 +4183,7 @@ function frame(now) {
   else if (scene === 'chest') sceneChest(ctx, dt);
   else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
-  if (showSet) drawSettings(ctx); else if (!DLG.classList.contains('on')) { gearBtn(ctx); if (TUT) tutDraw(ctx, dt); }
+  if (showSet) drawSettings(ctx); else if (deckEd) drawDeckEd(ctx, dt); else if (!DLG.classList.contains('on')) { gearBtn(ctx); if (TUT) tutDraw(ctx, dt); }
   updTick(ctx, dt);
   requestAnimationFrame(frame);
 }
