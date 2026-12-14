@@ -2475,10 +2475,10 @@ function chestIcon(c, x, y, s, tier, lid, shake) {
 }
 let rkMsg = null, SR = null;
 function myAvgPts() { const d = rankedDeck(save); return Math.ceil(d.reduce((n, k) => n + trUsed(save.tr[k] || trNew()), 0) / d.length); }
-function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts()), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
+function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts(), rankedAvgLv(save)), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
 function startRanked(bot) {
   B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle';
-  toast = {s:'Rangliste: Alle Krieger Stufe 10. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
+  toast = {s:'Rangliste: Deine Krieger kämpfen mit ihrer eigenen Stufe. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
 }
 function sceneRanked(c, dt) {
   const sc = seasonCheck(save, Date.now()); if (sc !== null || !save.rk.season) store();
@@ -2507,6 +2507,7 @@ function sceneRanked(c, dt) {
     c.save(); rr(c, x + 2, y + 2, 92, 68, 8); c.clip();
     drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 48 - (k === 'drache' ? 6 : 0), y + 64, big ? 0.46 : 0.64);
     c.restore();
+    circ(c, x + 82, y + 14, 11); P(c, '#2f7de1', 2); txt(c, String(save.ul[k] || 1), x + 82, y + 15, 13, '#fff');
   });
   button(c, 506, 270, 200, 40, 'Deck und Skins', '#b8862b', () => go('krieger'), {size:19});
   button(c, 714, 270, 200, 40, 'Burg und Titel', '#7a2fb0', () => go('pracht'), {size:19});
@@ -2518,7 +2519,7 @@ function sceneRanked(c, dt) {
   button(c, 506, 384, 200, 44, save.chests.length ? 'Truhe öffnen' : 'Keine Truhe', '#3f8a30', () => openChestScene('ranked'), {size:20, off:!save.chests.length});
   button(c, 716, 384, 198, 44, '', '#2f7de1', () => { save.gold -= CHEST_PRICE; addChest(save, li); store(); sfx('buy'); }, {off:save.gold < CHEST_PRICE});
   coin(c, 760, 406, 10); txt(c, 'Kaufen ' + CHEST_PRICE, 776, 407, 20, '#fff', 'left');
-  small(c, 'Gleiche Grundwerte (Stufe 10) und Burg, aber deine Skillbäume zählen: Leveln lohnt sich. Gegner sind Bots, die mit deiner Liga stärker werden.', W / 2, 466, '#e6d3a8', 'center', 12);
+  small(c, 'Deine Krieger kämpfen mit eigener Stufe und Skillbaum, die Burg ist für beide gleich. Bots wachsen mit der Liga, aber nie über deinen Stufen-Schnitt.', W / 2, 466, '#e6d3a8', 'center', 12);
   button(c, W / 2 - 150, 478, 300, 56, 'Kampf suchen', '#c0392b', startSearch, {size:30});
   button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   if (rkMsg && (rkMsg.t -= dt) > 0) { panel(c, W / 2 - 340, 200, 680, 54, '#e6d3a8'); txt(c, rkMsg.s, W / 2, 228, 19, '#7a2fb0'); }
@@ -2659,6 +2660,7 @@ function scenePracht(c, dt) {
 
 // ----- Gegner ansehen (Duell und Rangliste) -----
 let oppView = false;
+function botLvTxt(lo) { const v = lo.deck.map(k => lo.ul[k] || 1), a = Math.min(...v), b = Math.max(...v); return a === b ? String(a) : a + '–' + b; }
 function closeOpp() { oppView = false; if (B && B.rk) paused = false; }
 function drawOpp(c, b) {
   const lo = b.oppLo, name = b.rk ? b.rk.name : NET.oppName, rk = !!b.rk;
@@ -2666,7 +2668,7 @@ function drawOpp(c, b) {
   panel(c, 20, 14, 920, 512);
   txt(c, shortName(name), 44, 44, 32, '#c0392b', 'left', '#d9c294');
   if (lo.ti) { c.font = '32px ' + FONT; titleTag(c, 56 + c.measureText(shortName(name)).width, 44, lo.ti, 14, 'left'); }
-  small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Werte wie Stufe 10' : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
+  small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Krieger Stufe ' + botLvTxt(lo) : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
   button(c, 776, 26, 150, 44, 'Schliessen', '#3f8a30', closeOpp, {size:22});
   lo.deck.slice(0, DECK).forEach((k, i) => {
     const x = 34 + (i % 4) * 226, y = 90 + ((i / 4) | 0) * 214, w = 216, h = 204, d = UNITS[k], big = k === 'ritter' || k === 'drache' || k === 'katapult';

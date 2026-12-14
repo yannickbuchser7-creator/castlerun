@@ -249,19 +249,23 @@ function seasonCheck(sv, now) { // neue Saison: Belohnung nach bester Liga, Punk
 function addChest(sv, tier) { sv.chests = sv.chests || []; if (sv.chests.length < 30) sv.chests.push(tier); }
 const BOT_A = ['Graf', 'Baron', 'Ritter', 'Lady', 'Hexe', 'Fürst', 'Herzogin', 'Söldner', 'Mönch', 'Jarl'];
 const BOT_B = ['Rabenherz', 'Eisenzahn', 'Blutmond', 'Nebelklinge', 'Aschenkron', 'Wolfsbann', 'Dornfels', 'Schattenfurt', 'Grimmbart', 'Krähenstein', 'Sturmfang', 'Moorgrund'];
-function makeBot(rp, rand, maxPts) { // maxPts: Bots haben nie mehr Skillpunkte als der Spieler im Schnitt
+// Rangliste: jeder spielt mit seinen eigenen Krieger-Stufen. Bot-Stufen wachsen mit der Liga,
+// liegen aber nie über dem Stufen-Schnitt deines Ranglisten-Decks (wie bei den Skillpunkten).
+const BOT_LV = [1, 3, 6, 9, 12, 15];
+function botLevel(li, myLv) { return Math.max(1, Math.min(UMAX, BOT_LV[li], Math.round(myLv === undefined ? UMAX : myLv))); }
+function makeBot(rp, rand, maxPts, myLv) { // maxPts: Bots haben nie mehr Skillpunkte als der Spieler im Schnitt; myLv: Stufen-Schnitt des Spieler-Decks
   rand = rand || Math.random;
   const brp = Math.max(0, Math.round(rp + (rand() - 0.45) * 140)), li = league(brp);
   const pool = ORDER.slice(), deck = [];
   while (deck.length < DECK) deck.push(pool.splice((rand() * pool.length) | 0, 1)[0]);
   if (!deck.some(k => UNITS[k].proj)) deck[7] = 'bogen';
-  const tr = {}, skin = {};
+  const tr = {}, skin = {}, ul = {}, base = botLevel(li, myLv);
   const pts = Math.min([2, 4, 5, 6, 8, 10][li], maxPts === undefined ? SP : maxPts);
-  for (const k of ORDER) tr[k] = trRandom(rand, pts);
+  for (const k of ORDER) { ul[k] = Math.max(1, base - (rand() < 0.3 ? 1 : 0)); tr[k] = trRandom(rand, Math.min(pts, spFor(ul[k]))); }
   for (const k of deck) if (rand() < 0.25 + li * 0.1) { const s = SKINS[(rand() * (li >= 3 ? 12 : 7)) | 0]; skin[k] = s.id; }
   const cs = li >= 4 && rand() < (li >= 5 ? 0.4 : 0.2) ? CASTLES[(rand() * CASTLES.length) | 0].id : '';
   const iq = Math.min(0.95, 0.12 + li * 0.15 + (brp - LEAGUES[li].min) / 4000);
-  return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq, cs};
+  return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq, cs, ul};
 }
 function settleRanked(sv, win, bot) {
   const rk = sv.rk, li0 = league(rk.rp), diff = Math.max(-1, Math.min(1, (bot.rp - rk.rp) / 300));
@@ -335,14 +339,15 @@ function playDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && UNITS[k].unlock <= sv.max && !d.includes(k)) d.push(k);
   return d;
 }
+function rankedAvgLv(sv) { const d = rankedDeck(sv); return d.reduce((n, k) => n + ((sv.ul && sv.ul[k]) || 1), 0) / d.length; }
 function rankedDeck(sv) {
   const d = cleanDeck(sv.deck);
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
 function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
-function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
-  const ul = {}; ORDER.forEach(k => ul[k] = 10);
+function rankedLo(deck, tr, skin, lv) { // gleiche Burg für beide; lv = eigene Krieger-Stufen (Rangliste), ohne lv alle Stufe 10 (Duell)
+  const ul = {}; ORDER.forEach(k => ul[k] = lv ? Math.max(1, Math.min(UMAX, Math.floor(+lv[k]) || 1)) : 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
 }
 function progressScore(s) {
@@ -419,8 +424,8 @@ class Battle {
     this.t = 0; this.units = []; this.proj = []; this.fx = []; this.uid = 0; this.fxid = 0; this.auraT = 0; this.aiT = 0;
     this.S = {};
     if (this.rk) {
-      this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
-      this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
+      this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin, sv.ul));
+      this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin, this.rk.ul));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq; this.S[1].cs = sv.cs || ''; E.cs = this.rk.cs || '';
       const bm = ([0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
@@ -434,7 +439,7 @@ class Battle {
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? Object.assign(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin), {cs:this.rk.cs || ''}) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? Object.assign(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin, this.rk.ul), {cs:this.rk.cs || ''}) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
     this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
@@ -862,4 +867,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed};
