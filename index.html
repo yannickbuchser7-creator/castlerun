@@ -1360,7 +1360,7 @@ function drawCastle(c, side, lv, ratio, t, shake, turm, cs) {
   c.save();
   if (CL.id === 'geist') { c.save(); c.translate(side < 0 ? W - 66 : 66, B - 120); c.globalAlpha = 0.22 + Math.sin(t * 2) * 0.06; circ(c, 0, 0, 150); const g = c.createRadialGradient(0, 0, 10, 0, 0, 150); g.addColorStop(0, '#9fffe0'); g.addColorStop(1, 'rgba(159,255,224,0)'); c.fillStyle = g; c.fill(); c.restore(); }
   if (side < 0) { c.translate(W, 0); c.scale(-1, 1); }
-  if (shake > 0) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 2);
+  if (shake > 0 && OPT.shake) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 2);
   c.save(); c.translate(0, B);
   tower(c, 4, 52, -200, 0, tm.m, t, lv, tm.m);
   if (lv >= 1) tower(c, 50, 42, -250, 0, tm.d, t + 1, lv, tm.l);
@@ -1436,6 +1436,7 @@ function makeBG() {
 const CLOUDS = [[80, 60, 1], [330, 110, 0.8], [600, 50, 1.2], [820, 120, 0.9]];
 function drawSky(c, t) {
   c.drawImage(BG, -EX, -EY, W + 2 * EX, H + 2 * EY);
+  if (!OPT.gfx) { c.fillStyle = 'rgba(8,4,16,.25)'; FULL(c); return; }
   for (const [x0, y, s] of CLOUDS) {
     const x = ((x0 + EX + t * 8 * s) % (W + 2 * EX + 160)) - 80 - EX;
     c.save(); c.translate(x, y); c.scale(s, s);
@@ -1961,6 +1962,7 @@ function play(k, t, vol, rate) {
   out.connect(MASTER); out.connect(REV); s.start(Math.max(t, AC.currentTime));
 }
 function sfx(n, o) {
+  if (OPT.vib) vibe(n, o);
   if (!save.snd || !AC) return;
   audioSetup();
   CURV = save.vol[SCAT[n]] === undefined ? 1 : save.vol[SCAT[n]]; if (CURV < 0.01 || save.vol.master < 0.01) return;
@@ -2092,9 +2094,9 @@ function sceneBattle(c, dt) {
   else if (res) b.update(dt);
   drawBattleField(c, b);
   // HUD oben
-  hpBig(c, 14, 12, 290, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
+  hpBig(c, 64, 12, 240, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
   hpBig(c, W - 304, 12, 290, b.ec / b.ecMax, '#ff5a3c', Math.ceil(b.ec) + (b.pvp ? ' ' + shortName(NET.oppName) : b.rk ? ' ' + shortName(b.rk.name) : b.aiLvl ? ' KI-Burg' : ' Feindesburg'), true);
-  rr(c, 14, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 36, 65, 12); txt(c, String(Math.max(0, Math.floor(b.coins))), 56, 66, 26, '#ffe14d', 'left');
+  rr(c, 64, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 86, 65, 12); txt(c, String(Math.max(0, Math.floor(b.coins))), 106, 66, 26, '#ffe14d', 'left');
   if (b.pvp) {
     txt(c, 'Online-Duell', W / 2, 26, 30, '#fff');
     if (!res) { button(c, W / 2 - 130, 48, 130, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22}); button(c, W / 2 + 6, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; }, {size:22}); }
@@ -2164,7 +2166,7 @@ function drawPause(c) {
   txt(c, 'Pause', W / 2, 170, 52, '#ffe14d');
   button(c, W / 2 - 140, 214, 280, 58, 'Weiter', '#3f8a30', () => { paused = false; });
   button(c, W / 2 - 140, 290, 280, 58, 'Aufgeben', '#c0392b', () => { if (B && B.rk) { paused = false; forfeit(); } else go('map'); });
-  button(c, W / 2 - 140, 366, 280, 34, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
+  button(c, W / 2 - 140, 366, 280, 34, 'Einstellungen', '#8a6a4a', () => openSet(), {size:20});
 }
 
 function drawResult(c) {
@@ -2225,13 +2227,12 @@ function sceneTitle(c, dt) {
   kronenBadge(c, W - 166, 14); goldBadge(c, W - 166, 60);
   if (!save.seen.v2) { save.seen.v2 = 1; store(); toast2 = {s:'Neu: Mönch und Berserker, Skillbäume, Spezialfähigkeiten, Rangliste mit Truhen und Skins!', t:7}; }
   if (toast2 && (toast2.t -= dt) > 0) { panel(c, W / 2 - 330, 410, 660, 46, '#e6d3a8'); small(c, toast2.s, W / 2, 433, '#2f7de1', 'center', 15); }
-  button(c, 14, 14, 160, 40, 'Einstellungen', '#8a6a4a', () => { showSet = true; }, {size:20});
   btns.unshift({x:W / 2 - 200, y:20, w:400, h:200, fn:adminTap});
-  if (FB && NET.uid && CFG.admin === NET.uid) button(c, 14, 110, 160, 40, 'Admin', '#1f7a6a', openAdmin, {size:20});
+  if (FB && NET.uid && CFG.admin === NET.uid) button(c, 66, 62, 160, 40, 'Admin', '#1f7a6a', openAdmin, {size:20});
   const ev = cfgEvent();
   if (!(toast2 && toast2.t > 0) && (CFG.msg || ev)) { panel(c, W / 2 - 330, 410, 660, 46, '#ffe9a8'); small(c, CFG.msg ? (CFG.msg + (ev ? ' · ' + ev : '')) : ev, W / 2, 433, '#8f2114', 'center', 15); }
   txt(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga', W / 2, 486, 22, '#fff');
-  if (FB) button(c, 14, 62, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
+  if (FB) button(c, 66, 14, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
   small(c, FB && NET.uid ? 'Angemeldet als ' + shortName(ACC.user) + (p2pName() !== ACC.user ? ' (Spielername ' + shortName(p2pName()) + ')' : '') + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : NET.cloud === 'fehler' ? ' · Konto nicht erreichbar' : ' · Konto wird geladen …') : NET.p2p ? 'Spieler: ' + p2pName() + ' · Ohne Konto: Spielstand nur auf diesem Gerät' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
 }
 
@@ -2280,8 +2281,8 @@ function sceneShop(c) {
   c.fillStyle = 'rgba(42,26,18,.35)'; FULL(c);
   txt(c, 'Ausbauen', W / 2, 36, 44, '#ffe14d');
   kronenBadge(c, W - 166, 14);
-  button(c, 20, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'burg'; }, {size:24});
-  button(c, 150, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'unit'; }, {size:24});
+  button(c, 66, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'burg'; }, {size:24});
+  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#8a6a4a', () => { shopTab = 'unit'; }, {size:24});
   if (shopTab === 'burg') shopBurg(c); else shopUnits(c);
   button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, W - 200, 470, 180, 56, 'Zum Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:24});
@@ -2753,36 +2754,128 @@ function sceneOnline(c) {
 }
 
 // ---------- Einstellungen ----------
-let showSet = false, drag = null;
+// Gerätebezogene Optionen (nicht im Konto, weil sie vom Handy abhängen): Vibration, Wackeln, Grafik, Bildschirm wach
+const OPT_KEY = 'castlerun_opt';
+const OPT = Object.assign({vib:1, shake:1, gfx:1, wake:1}, (() => { try { return JSON.parse(localStorage.getItem(OPT_KEY)) || {}; } catch (e) { return {}; } })());
+function optStore() { try { localStorage.setItem(OPT_KEY, JSON.stringify(OPT)); } catch (e) {} }
+const CAN_VIB = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+function vibe(n, o) {
+  if (!CAN_VIB) return;
+  let p = 0;
+  if (n === 'castle') { if (o && o.x === PC_X) p = 30; }
+  else if (n === 'win') p = [60, 50, 60, 50, 120];
+  else if (n === 'lose') p = [250];
+  else if (n === 'boss') p = [40, 40, 40];
+  else if (n === 'abil') p = 20;
+  if (p) try { navigator.vibrate(p); } catch (e) {}
+}
+let WAKE = null;
+function wakeOn() {
+  if (!OPT.wake || WAKE || !navigator.wakeLock || document.hidden) return;
+  navigator.wakeLock.request('screen').then(w => { WAKE = w; w.addEventListener('release', () => { WAKE = null; }); }).catch(() => {});
+}
+function wakeOff() { if (WAKE) { try { WAKE.release(); } catch (e) {} WAKE = null; } }
+document.addEventListener('visibilitychange', () => { if (!document.hidden) wakeOn(); });
+
+let showSet = false, drag = null, setTab = 'ton', setResume = false;
+function openSet() {
+  if (scene === 'battle' && B && !B.pvp && !res && !paused) { paused = true; setResume = true; }
+  showSet = true;
+}
+function closeSet() {
+  showSet = false; store(); optStore();
+  if (setResume) { setResume = false; if (scene === 'battle' && B && !res) paused = false; }
+}
+// Zahnrad oben links, auf jedem Bildschirm
+function gear(c, x, y, r, col) {
+  c.save(); c.translate(x, y); c.rotate(T * 0.15);
+  c.beginPath();
+  const n = 8;
+  for (let i = 0; i < n * 2; i++) {
+    const a0 = i / (n * 2) * TAU, a1 = (i + 1) / (n * 2) * TAU, rr0 = i % 2 ? r * 0.74 : r;
+    c.arc(0, 0, rr0, a0 + (i % 2 ? 0 : 0.06), a1 - (i % 2 ? 0 : 0.06));
+  }
+  c.closePath(); c.fillStyle = col; c.fill(); c.lineWidth = 3; c.strokeStyle = OL; c.stroke();
+  circ(c, 0, 0, r * 0.32); c.fillStyle = '#4a2f1c'; c.fill(); c.lineWidth = 2.5; c.strokeStyle = OL; c.stroke();
+  c.restore();
+}
+function gearBtn(c) {
+  const x = 14, y = 12, s = 44;
+  const down = press.on && press.x >= x && press.x <= x + s && press.y >= y && press.y <= y + s;
+  rr(c, x, y + 4, s, s, 12); c.fillStyle = OL; c.fill();
+  rr(c, x, y + (down ? 3 : 0), s, s, 12); P(c, '#8a6a4a', 3);
+  gear(c, x + s / 2, y + s / 2 + (down ? 3 : 0), 15, '#e6d3a8');
+  btns.push({x:x - 6, y:y - 6, w:s + 12, h:s + 12, fn:openSet});
+}
 const VOLS = [['master', 'Gesamtlautstärke', 'hit'], ['kampf', 'Waffen und Treffer', 'hit'], ['stimme', 'Schreie und Stimmen', 'voice'], ['schritt', 'Schritte und Hufe', 'march'], ['trommel', 'Truppen-Trommel', 'spawn'],
   ['burg', 'Burg und Katapult', 'boom'], ['menue', 'Münzen und Menü', 'coin'], ['hall', 'Hall (Burghof)', 'bow']];
+function onOff(c, y, on, fn, off) {
+  c.globalAlpha = off ? 0.45 : 1;
+  button(c, 520, y - 20, 120, 40, 'An', on ? '#3f8a30' : '#8a6a4a', off ? null : () => fn(1), {size:20});
+  button(c, 650, y - 20, 120, 40, 'Aus', on ? '#8a6a4a' : '#c0392b', off ? null : () => fn(0), {size:20});
+  c.globalAlpha = 1;
+}
+function setRow(c, y, label, note, on, fn, off) {
+  txt(c, label, 190, y - 6, 22, '#5a3a22', 'left', '#d9c294');
+  if (note) small(c, note, 190, y + 16, '#7a5a3a', 'left', 13);
+  onOff(c, y, on, fn, off);
+}
 function drawSettings(c) {
   btns = [];
   c.fillStyle = 'rgba(20,12,6,.65)'; FULL(c);
-  panel(c, 150, 40, 660, 460);
-  txt(c, 'Einstellungen', W / 2, 80, 42, '#ffe14d');
-  txt(c, 'Ton', 200, 132, 24, '#5a3a22', 'left', '#d9c294');
-  button(c, 470, 112, 120, 40, 'An', save.snd ? '#3f8a30' : '#8a6a4a', () => { save.snd = 1; store(); }, {size:20});
-  button(c, 600, 112, 120, 40, 'Aus', save.snd ? '#8a6a4a' : '#c0392b', () => { save.snd = 0; store(); }, {size:20});
-  VOLS.forEach(([k, label, pv], i) => {
-    const y = 180 + i * 33, sx = 470, sw = 250, v = save.vol[k];
-    c.globalAlpha = save.snd ? 1 : 0.45;
-    small(c, label, 200, y, '#5a3a22', 'left', 17);
-    rr(c, sx, y - 6, sw, 12, 6); P(c, '#6b4426', 2.5);
-    rr(c, sx, y - 6, Math.max(12, sw * v), 12, 6); c.fillStyle = k === 'master' ? '#c0392b' : '#3f8a30'; c.fill();
-    circ(c, sx + sw * v, y, 13); P(c, '#e6d3a8', 3);
-    small(c, Math.round(v * 100) + ' %', 792, y, '#5a3a22', 'right', 16);
-    c.globalAlpha = 1;
-    btns.push({x:sx - 16, y:y - 16, w:sw + 32, h:32, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
-  });
-  button(c, 230, 448, 200, 44, 'Standard', '#8a6a4a', () => { save.vol = defVol(); applyVol(); store(); sfx('spawn'); }, {size:20});
-  button(c, 530, 448, 200, 44, 'Fertig', '#3f8a30', () => { showSet = false; store(); }, {size:22});
+  panel(c, 140, 16, 680, 508);
+  gear(c, 196, 56, 18, '#b8862b');
+  txt(c, 'Einstellungen', 226, 56, 38, '#ffe14d', 'left');
+  [['ton', 'Ton'], ['spiel', 'Spiel'], ['konto', 'Konto']].forEach(([k, l], i) => button(c, 500 + i * 102, 34, 94, 40, l, setTab === k ? '#c0392b' : '#8a6a4a', () => { setTab = k; }, {size:20}));
+  line(c, [164, 92, 796, 92], 'rgba(90,58,34,.35)', 2);
+  if (scene === 'battle' && B && B.pvp && !res) small(c, 'Online-Duell: Der Kampf läuft weiter, solange dieses Fenster offen ist.', W / 2, 106, '#c0392b', 'center', 14);
+  else if (setResume) small(c, 'Der Kampf ist pausiert, solange die Einstellungen offen sind.', W / 2, 106, '#7a5a3a', 'center', 14);
+  if (setTab === 'ton') {
+    txt(c, 'Ton', 190, 138, 24, '#5a3a22', 'left', '#d9c294');
+    onOff(c, 138, save.snd, v => { save.snd = v; store(); });
+    VOLS.forEach(([k, label, pv], i) => {
+      const y = 186 + i * 32, sx = 500, sw = 230, v = save.vol[k];
+      c.globalAlpha = save.snd ? 1 : 0.45;
+      small(c, label, 190, y, '#5a3a22', 'left', 17);
+      rr(c, sx, y - 6, sw, 12, 6); P(c, '#6b4426', 2.5);
+      rr(c, sx, y - 6, Math.max(12, sw * v), 12, 6); c.fillStyle = k === 'master' ? '#c0392b' : '#3f8a30'; c.fill();
+      circ(c, sx + sw * v, y, 13); P(c, '#e6d3a8', 3);
+      small(c, Math.round(v * 100) + ' %', 796, y, '#5a3a22', 'right', 16);
+      c.globalAlpha = 1;
+      btns.push({x:sx - 16, y:y - 16, w:sw + 32, h:32, drag:true, preview:pv, fn:(x) => { save.vol[k] = Math.round(Math.max(0, Math.min(1, (x - sx) / sw)) * 20) / 20; applyVol(); }});
+    });
+    button(c, 220, 462, 200, 44, 'Standard', '#8a6a4a', () => { save.vol = defVol(); applyVol(); store(); sfx('spawn'); }, {size:20});
+  } else if (setTab === 'spiel') {
+    setRow(c, 144, 'Vibration', CAN_VIB ? 'Bei Treffern auf deine Burg, Sieg und Niederlage' : 'Dieses Gerät oder dieser Browser kann nicht vibrieren (z. B. iPhone)', OPT.vib && CAN_VIB, v => { OPT.vib = v; optStore(); if (v) vibe('abil'); }, !CAN_VIB);
+    setRow(c, 208, 'Burgen wackeln', 'Burg zittert bei Treffern', OPT.shake, v => { OPT.shake = v; optStore(); });
+    setRow(c, 272, 'Grafik: volle Qualität', 'Aus = Akku sparen (weniger Effekte, 30 Bilder/s)', OPT.gfx, v => { OPT.gfx = v; optStore(); resize(); });
+    const canWake = !!navigator.wakeLock;
+    setRow(c, 336, 'Bildschirm bleibt an', canWake ? 'Handy schaltet den Bildschirm beim Spielen nicht ab' : 'Wird von diesem Browser nicht unterstützt', OPT.wake && canWake, v => { OPT.wake = v; optStore(); if (v) wakeOn(); else wakeOff(); }, !canWake);
+    const de = document.documentElement, canFull = !!(de.requestFullscreen || de.webkitRequestFullscreen), isFull = !!(document.fullscreenElement || document.webkitFullscreenElement);
+    txt(c, 'Vollbild', 190, 394, 22, '#5a3a22', 'left', '#d9c294');
+    small(c, canFull ? 'Ohne Browserleiste spielen' : 'iPhone: in Safari «Teilen» → «Zum Home-Bildschirm»', 190, 416, '#7a5a3a', 'left', 13);
+    if (canFull) button(c, 520, 380, 250, 40, isFull ? 'Vollbild beenden' : 'Vollbild starten', '#2f7de1', () => { if (isFull) { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } else goFull(); }, {size:20});
+    small(c, 'Sprache: Deutsch (weitere Sprachen folgen)', 190, 450, '#7a5a3a', 'left', 13);
+  } else {
+    const logged = !!NET.uid;
+    txt(c, 'Konto', 190, 144, 24, '#5a3a22', 'left', '#d9c294');
+    small(c, logged ? 'Angemeldet als ' + shortName(FB ? ACC.user : NET.me) : 'Nicht angemeldet', 190, 176, '#2a1a12', 'left', 17);
+    small(c, logged ? (NET.cloud === 'ok' ? 'Dein Fortschritt wird im Konto gespeichert.' : NET.cloud === 'fehler' ? 'Konto gerade nicht erreichbar, Fortschritt bleibt auf diesem Gerät.' : 'Konto wird geladen …') : 'Fortschritt nur auf diesem Gerät. Mit Konto spielst du auf jedem Gerät weiter.', 190, 200, '#7a5a3a', 'left', 14);
+    if (FB) button(c, 190, 222, 250, 44, logged ? 'Mein Konto' : 'Anmelden', logged ? '#3f8a30' : '#c0392b', () => { closeSet(); accMenu(); }, {size:22});
+    if (FB || NET.p2p) small(c, 'Spielername im Duell: ' + shortName(p2pName()), 190, 290, '#5a3a22', 'left', 15);
+    txt(c, 'Spiel', 190, 334, 24, '#5a3a22', 'left', '#d9c294');
+    small(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga · ' + save.kronen + ' Kronen', 190, 362, '#2a1a12', 'left', 15);
+    small(c, 'CastleRun II · Töne: freie Aufnahmen (CC0) und eigene Klangsynthese', 190, 390, '#7a5a3a', 'left', 13);
+    small(c, 'Ton-Einstellungen werden mit dem Konto gespeichert,', 190, 412, '#7a5a3a', 'left', 13);
+    small(c, 'die Spiel-Optionen nur auf diesem Gerät.', 190, 430, '#7a5a3a', 'left', 13);
+  }
+  button(c, 540, 462, 200, 44, 'Fertig', '#3f8a30', closeSet, {size:22});
 }
 
 // ---------- Rahmen, Eingabe, Schleife ----------
 function resize() {
   const vw = window.innerWidth, vh = window.innerHeight;
-  DPR = Math.min(2, window.devicePixelRatio || 1);
+  DPR = OPT.gfx ? Math.min(2, window.devicePixelRatio || 1) : 1;
   scale = Math.min(vw / W, vh / H);
   EX = Math.min(320, Math.max(0, (vw / scale - W) / 2)); EY = Math.min(200, Math.max(0, (vh / scale - H) / 2));
   const cw = (W + 2 * EX) * scale, ch = (H + 2 * EY) * scale;
@@ -2792,7 +2885,7 @@ function resize() {
 }
 function toLogical(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * (W + 2 * EX) - EX, (e.clientY - r.top) / r.height * (H + 2 * EY) - EY]; }
 cv.addEventListener('pointerdown', e => {
-  e.preventDefault();
+  e.preventDefault(); wakeOn();
   if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (er) {} }
   if (AC && AC.state === 'suspended') AC.resume();
   const [x, y] = toLogical(e); press.x = x; press.y = y; press.on = true;
@@ -2802,6 +2895,7 @@ window.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = 
 window.addEventListener('pointerup', () => { press.on = false; if (drag) { const pv = drag.preview; drag = null; store(); if (pv) sfx(pv); } });
 window.addEventListener('keydown', e => {
   if (DLG.classList.contains('on')) return;
+  if (showSet) { if (e.key === 'Escape') closeSet(); return; }
   if (scene === 'battle' && B && !res) {
     const n = parseInt(e.key, 10), dk = B.deck || []; if (n >= 1 && n <= 8 && dk[n - 1]) { if (e.shiftKey) B.useSkill(dk[n - 1]); else B.buy(dk[n - 1]); }
     const qi = 'qwertzui'.indexOf(e.key); if (qi >= 0 && dk[qi]) B.useSkill(dk[qi]);
@@ -3615,6 +3709,7 @@ function drawOpp(c, b) {
 
 let last = performance.now();
 function frame(now) {
+  if (!OPT.gfx && now - last < 30) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
   btns = [];
   ctx.setTransform(scale * DPR, 0, 0, scale * DPR, EX * scale * DPR, EY * scale * DPR);
@@ -3632,7 +3727,7 @@ function frame(now) {
   else if (scene === 'chest') sceneChest(ctx, dt);
   else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
-  if (showSet) drawSettings(ctx);
+  if (showSet) drawSettings(ctx); else if (!DLG.classList.contains('on')) gearBtn(ctx);
   requestAnimationFrame(frame);
 }
 resize();
