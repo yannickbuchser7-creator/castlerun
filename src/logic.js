@@ -311,7 +311,7 @@ const POWS = ['POW!','BAM!','KLONK!','ZACK!','WUMMS!'];
 function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
-  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10}; }
+  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10, ddk:[]}; }
 function defVol() { return {master:0.8, kampf:1, stimme:0.8, schritt:0.6, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
@@ -327,6 +327,7 @@ function fixSave(s) {
   o.vol = Object.assign(defVol(), (s && s.vol) || {});
   for (const k in o.vol) o.vol[k] = Math.max(0, Math.min(1, +o.vol[k] || 0));
   o.deck = cleanDeck(o.deck);
+  o.ddk = cleanDeck(o.ddk); // eigenes Duell-Deck (alle Krieger wählbar), leer = wie Feldzug-Deck
   if (!o.deck.length) { const un = ORDER.filter(k => UNITS[k].unlock <= o.max); o.deck = un.length > DECK ? un.slice(-DECK) : ORDER.slice(0, DECK); }
   o.tr = defTr(); for (const k of ORDER) if (s && s.tr && trValid(s.tr[k], spFor(o.ul[k]))) o.tr[k] = s.tr[k].slice();
   o.sk = {}; o.skin = {};
@@ -363,7 +364,13 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
+// Duell-Deck: frei gewählte 8 Krieger (im Duell sind alle 10 verfügbar), sonst das Feldzug-Deck, aufgefüllt
+function duelDeck(sv) {
+  const d = cleanDeck(sv.ddk && sv.ddk.length ? sv.ddk : sv.deck);
+  for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
+  return d;
+}
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), dk:duelDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
 function rankedLo(deck, tr, skin, lv) { // gleiche Burg für beide; lv = eigene Krieger-Stufen (Rangliste), ohne lv alle Stufe 10 (Duell)
   const ul = {}; ORDER.forEach(k => ul[k] = lv ? Math.max(1, Math.min(UMAX, Math.floor(+lv[k]) || 1)) : 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -376,7 +383,7 @@ function progressScore(s) {
 }
 // Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
 // ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
-const DUEL_V = 3;
+const DUEL_V = 4; // 4: eigenes Duell-Deck (lo.dk)
 function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
   a = trValid(a) ? a.slice() : trNew();
   const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
@@ -387,7 +394,7 @@ function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzt
 function duelLo(lo, tree) {
   const tr = {}, skin = {};
   for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
-  const d = cleanDeck(lo && lo.deck);
+  const d = cleanDeck(lo && (Array.isArray(lo.dk) && lo.dk.length ? lo.dk : lo.deck));
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   const o = rankedLo(d, tr, skin); o.cs = lo && CASTLE_BY[lo.cs] ? lo.cs : ''; o.ti = lo && titleOk(lo.ti) ? lo.ti : '';
   return o;
@@ -895,4 +902,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed, CHEST, NCH, CB_FULL, CB_WIN, CB_LOSS, RK_HARD, BOT_PLUS, OLD_LI, CASTLE_CH, CHEST_GOLD};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, duelDeck, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed, CHEST, NCH, CB_FULL, CB_WIN, CB_LOSS, RK_HARD, BOT_PLUS, OLD_LI, CASTLE_CH, CHEST_GOLD};
