@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_VER="13ce4ae19fd1";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="5950576d975f";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -430,7 +430,7 @@ function progressScore(s) {
 }
 // Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
 // ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
-const DUEL_V = 3;
+const DUEL_V = 4; // 4: Startsignal vor dem Duell
 function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
   a = trValid(a) ? a.slice() : trNew();
   const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
@@ -1556,7 +1556,7 @@ function drawFx(c, f) {
 
 // ---------- Ton: realistische Klänge, beim Start physikalisch berechnet (Metall-Moden, gezupfte Sehne, Trommeln, Hall) ----------
 let AC = null, lastSnd = {}, MASTER = null, REV = null, SB = null, WET = null, CURV = 1;
-const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', impact:'kampf', breath:'kampf', march:'schritt', voice:'stimme', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
+const SCAT = {chop:'kampf', holy:'kampf', block:'kampf', chest:'menue', chestopen:'menue', chestrare:'menue', sk_bauer:'kampf', sk_schwert:'kampf', sk_bogen:'kampf', sk_moench:'kampf', sk_pike:'kampf', sk_ritter:'kampf', sk_katapult:'kampf', sk_berserker:'kampf', sk_paladin:'kampf', sk_drache:'kampf', hit:'kampf', impact:'kampf', breath:'kampf', march:'schritt', voice:'stimme', bow:'kampf', abil:'kampf', die:'kampf', spawn:'trommel', win:'trommel', lose:'trommel', boss:'trommel', fanfare:'trommel', castle:'burg', boom:'burg', throw:'burg', coin:'menue', click:'menue', buy:'menue'};
 function applyVol() { if (MASTER) MASTER.gain.value = save.vol.master; if (WET) WET.gain.value = save.vol.hall * 0.45; }
 const rnd = (a, b) => a + Math.random() * (b - a);
 function biq(d, sr, type, f, q, f2) { // RBJ-Biquad, optional Frequenz-Verlauf f -> f2
@@ -1977,6 +1977,7 @@ function audioSetup() {
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / sr / 0.4); biq(d, sr, 'lp', 3500, 0.7); }
   REV.buffer = ir; WET = AC.createGain(); WET.gain.value = save.vol.hall * 0.45; const wet = WET; REV.connect(wet); wet.connect(comp);
   // Klänge werden nach und nach im Hintergrund berechnet, damit nichts ruckelt; was sofort gebraucht wird, entsteht beim ersten Abspielen
+  fanLoad();
   const q = Object.keys(SVAR_ALL()); (function warm() { const k = q.shift(); if (!k) return; sbank(k); setTimeout(warm, 12); })();
 }
 const SVAR_ALL = () => Object.assign({clang:1, clash:4, swish:4, bow:3, thunk:3, snare:3, kick:2, crash:1, rubble:2, coin:2, creak:1, tick:1, bell:2, horn:1, roar:1, whoosh:2, latch:1, anvil:1}, SVAR);
@@ -1993,6 +1994,27 @@ function play(k, t, vol, rate) {
   g.gain.value = vol * CURV * rnd(0.85, 1); s.connect(g);
   let out = g; if (PAN && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = PAN; g.connect(p); out = p; }
   out.connect(MASTER); out.connect(REV); s.start(Math.max(t, AC.currentTime));
+}
+// ---------- Startsignal vor jedem Kampf ----------
+// Fanfare aus echten Aufnahmen (Trompeten, Waldhorn, Pauken, Becken aus VSCO 2 CE, CC0; siehe snd/QUELLEN.md).
+// Aufbau: «2» ta-ta-ta-taa, «1» ta-ta-ta-taa, bei 2,0 s (Kampfbeginn) der Schlussakkord mit Pauke.
+// Fehlt die Datei (z. B. im claude.ai-Artifact), spielt eine berechnete Fanfare im gleichen Takt.
+const CD_LEN = 2; let FAN = null, FANLD = false;
+function fanLoad() {
+  if (FANLD || !AC || !/^https?:/.test(location.protocol) || typeof fetch !== 'function') return; FANLD = true;
+  fetch('snd/fanfare.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+    .then(a => new Promise((ok, no) => AC.decodeAudioData(a, ok, no))).then(b => { FAN = b; }).catch(() => {});
+}
+function sfxFanfare(t, left) { // left = Sekunden bis Kampfbeginn (Gast im Duell steigt evtl. etwas später ein)
+  const off = Math.max(0, Math.min(CD_LEN, CD_LEN - left));
+  if (FAN) {
+    const s = AC.createBufferSource(), g = AC.createGain(), w = AC.createGain();
+    s.buffer = FAN; g.gain.value = 0.95 * CURV; w.gain.value = 0.35; s.connect(g); g.connect(MASTER); g.connect(w); w.connect(REV);
+    s.start(t, off); return;
+  }
+  const at = (d, k, v, r) => { if (d >= off - 0.01) play(k, t + d - off, v, r); };
+  for (const b of [0, 1]) { for (let i = 0; i < 3; i++) { at(b + i * 0.15, 'horn', 0.3, 1.5 + b * 0.25); at(b + i * 0.15, 'snare', 0.18); } at(b + 0.45, 'horn', 0.5, 1.12 + b * 0.25); at(b + 0.45, 'kick', 0.6, 0.7); }
+  at(2, 'horn', 0.6, 1.5); at(2, 'horn', 0.5, 1); at(2, 'kick', 0.9, 0.6); at(2, 'crash', 0.45);
 }
 function sfx(n, o) {
   if (OPT.vib) vibe(n, o);
@@ -2037,6 +2059,7 @@ function sfx(n, o) {
     case 'chest': play('creak', t, 0.5, 1.2); play('thunk', t + 0.05, 0.4, 0.7); break;
     case 'chestopen': play('latch', t, 0.7); play('kick', t + 0.05, 0.6, 0.9); play('crash', t + 0.08, 0.35); for (let i = 0; i < 6; i++) play('coin', t + 0.2 + i * 0.07, 0.25); break;
     case 'chestrare': play('bell', t, 0.5); play('bell', t + 0.25, 0.4, 1.5); play('crash', t, 0.5); break;
+    case 'fanfare': sfxFanfare(t, o && o.left !== undefined ? o.left : CD_LEN); break;
     case 'boss': play('kick', t, 1, 0.6); play('kick', t + 0.45, 1, 0.6); play('kick', t + 0.9, 1, 0.55); break;
   }
 }
@@ -2087,12 +2110,69 @@ function go(s) {
 function startAi() {
   B = new Battle(30, save, {ai:save.ai.lvl}); B.sfx = sfx; res = null; endTimer = 0; paused = false; scene = 'battle'; B.siegeMsg = false;
   toast = {s:'KI-Stufe ' + save.ai.lvl + ': Die KI kämpft mit deinen Truppen, nur stärker.', t:4};
+  startSig(B);
 }
 function startLevel(L) {
   B = new Battle(L, save); B.sfx = sfx; res = null; endTimer = 0; paused = false; scene = 'battle';
   if (!save.seen.tut && save.max <= 2 && !TUT) tutStart(false);
   if (L === 1 && !save.stars[1] && !TUT) toast = {s:'Tippe unten auf einen Kämpfer, um ihn loszuschicken!', t:6};
   if (L % 10 === 0) toast = {s:'Boss-Level! Der Schwarze Ritter kommt.', t:4};
+  startSig(B);
+}
+// Startsignal: 2 s Countdown mit Fanfare. Solange er läuft, steht der Kampf (keine Münzen, keine KI, kein Einsetzen).
+// Im Tutorial (erster Feldzug-Kampf) fällt er weg, damit die Führung nicht gestört wird.
+function startSig(b) {
+  b.cd = TUT && TUT.i < 3 ? 0 : CD_LEN; b.go = b.cd > 0 ? 0 : 9;
+  if (b.cd > 0) sfx('fanfare', {left:b.cd});
+}
+function cdHold(b) { return !!(b && b.cd > 0); }
+// Anzeige: Kriegsbanner mit Schild und gekreuzten Schwertern, darin gross die Sekunden; danach «Zu den Waffen!»
+function drawStartSig(c, b, dt) {
+  if (b.cd === undefined || b.go === undefined || b.go > 1.1) return;
+  const ease = k => 1 - Math.pow(1 - Math.max(0, Math.min(1, k)), 3), cx = W / 2;
+  let yo, a = 1;
+  if (b.cd > 0) yo = -300 * (1 - ease((CD_LEN - b.cd) / 0.32));
+  else { if (!paused || b.pvp) b.go += dt; yo = -340 * ease((b.go - 0.15) / 0.45); a = Math.max(0, 1 - Math.max(0, b.go - 0.7) / 0.4); }
+  c.save(); c.globalAlpha = a;
+  c.fillStyle = 'rgba(8,4,16,' + (b.cd > 0 ? 0.42 : 0.42 * Math.max(0, 1 - b.go / 0.4)) + ')'; c.fillRect(-EX, -EY, W + 2 * EX, 434 + EY);
+  const y0 = 96 + yo, wv = i => Math.sin(T * 2.6 + i) * 4; // Tuch weht leicht
+  // Stange mit Spitzen und Kordeln
+  line(c, [cx - 100, y0, cx - 70, y0 - 26, cx + 70, y0 - 26, cx + 100, y0], '#c9a227', 2.5);
+  line(c, [cx - 128, y0, cx + 128, y0], OL, 14); line(c, [cx - 128, y0, cx + 128, y0], '#5a3a22', 9);
+  for (const sx of [-1, 1]) { poly(c, [cx + sx * 128, y0 - 9, cx + sx * 146, y0, cx + sx * 128, y0 + 9]); P(c, '#c9a227', 2.5); }
+  // Tuch: dunkles Blutrot mit Schwalbenschwanz und Goldborte
+  const bot = y0 + 258;
+  poly(c, [cx - 104, y0 + 4, cx + 104, y0 + 4, cx + 104 + wv(0), bot, cx + wv(1), bot - 44, cx - 104 + wv(2), bot]); P(c, '#5e1414', 4);
+  poly(c, [cx - 92, y0 + 14, cx + 92, y0 + 14, cx + 92 + wv(0), bot - 20, cx + wv(1), bot - 60, cx - 92 + wv(2), bot - 20]);
+  c.strokeStyle = '#c9a227'; c.lineWidth = 3; c.stroke();
+  for (const sx of [-52, 0, 52]) line(c, [cx + sx, y0 + 18, cx + sx + wv(sx) * 0.6, bot - 40], 'rgba(0,0,0,.22)', 10);
+  // Gekreuzte Schwerter hinter dem Schild
+  const sy = y0 + 122;
+  for (const r of [-0.72, 0.72]) {
+    c.save(); c.translate(cx, sy); c.rotate(r);
+    poly(c, [-6, -92, 0, -106, 6, -92, 6, 58, -6, 58]); P(c, '#b9c2ca', 2.5); line(c, [0, -90, 0, 50], 'rgba(255,255,255,.45)', 2);
+    rr(c, -24, 56, 48, 9, 4); P(c, '#c9a227', 2.5); rr(c, -5, 64, 10, 28, 3); P(c, '#4a2f1c', 2.5); circ(c, 0, 96, 7); P(c, '#c9a227', 2.5);
+    c.restore();
+  }
+  // Schild aus dunklem Eisen
+  const shY = y0 + 52;
+  c.beginPath(); c.moveTo(cx - 62, shY); c.lineTo(cx + 62, shY); c.lineTo(cx + 62, shY + 58);
+  c.quadraticCurveTo(cx + 60, shY + 116, cx, shY + 146); c.quadraticCurveTo(cx - 60, shY + 116, cx - 62, shY + 58); c.closePath(); P(c, '#26202e', 4);
+  c.beginPath(); c.moveTo(cx - 52, shY + 9); c.lineTo(cx + 52, shY + 9); c.lineTo(cx + 52, shY + 58);
+  c.quadraticCurveTo(cx + 50, shY + 106, cx, shY + 132); c.quadraticCurveTo(cx - 50, shY + 106, cx - 52, shY + 58); c.closePath();
+  c.strokeStyle = '#c9a227'; c.lineWidth = 3; c.stroke();
+  for (const [x, y] of [[-46, 8], [46, 8], [-46, 66], [46, 66]]) { circ(c, cx + x, shY + y, 3.5); P(c, '#c9a227', 1.5); }
+  if (b.cd > 0) {
+    const n = Math.ceil(b.cd), ph = n - b.cd, pop = 1 + 0.7 * Math.max(0, 1 - ph / 0.2); // jede Sekunde springt die Zahl auf
+    c.save(); c.translate(cx, shY + 66); c.scale(pop, pop); txt(c, String(n), 0, 0, 104, '#ffe14d', 'center', '#2a0a0a'); c.restore();
+    txt(c, b.pvp ? 'Macht euch bereit!' : 'Haltet euch bereit!', cx, bot + 34, 30, '#e6d3a8', 'center', '#1a0d08');
+  } else {
+    const pop = 1 + 0.5 * Math.max(0, 1 - b.go / 0.18);
+    c.save(); c.translate(cx, 236); c.scale(pop, pop);
+    burst(c, 0, 0, 150, 16, 'rgba(192,57,43,.55)');
+    txt(c, 'Zu den Waffen!', 0, 0, 76, '#ffe14d', 'center', '#3a0606'); c.restore();
+  }
+  c.restore();
 }
 
 function drawBattleField(c, b) {
@@ -2126,9 +2206,11 @@ function sceneBattle(c, dt) {
     netBattleTick(dt);
     if (res) netRematchTick(dt);
     if (B !== b) return; // Revanche gestartet oder Duell abgebrochen
-    let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; }
-    if (!b.over) marchTick(b, dt);
-  } else if (!paused && !res && !tutHold()) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
+    if (b.cd > 0) { b.cd = Math.max(0, b.cd - dt); if (b instanceof Battle) dt = 0; } // Gastgeber hält den Kampf an, der Gast zeigt nur an
+    if (dt > 0) { let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } }
+    if (!b.over && !cdHold(b)) marchTick(b, dt);
+  } else if (!paused && !res && !tutHold() && b.cd > 0) b.cd = Math.max(0, b.cd - dt); // Startsignal in echter Zeit, auch bei x2
+  else if (!paused && !res && !tutHold()) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
   else if (res) b.update(dt);
   drawBattleField(c, b);
   // HUD oben
@@ -2166,7 +2248,7 @@ function sceneBattle(c, dt) {
       if (lv > 1 || b.rk) { circ(c, x + w - 14, y + 14, 11); P(c, '#2f7de1', 2.5); txt(c, String(lv), x + w - 14, y + 15, 15, '#fff'); }
       if (b.cool[k] > 0) { const r = b.cool[k] / d.cd; rr(c, x + 3, y + 3, w - 6, (h - 6) * Math.min(1, r), 10); c.fillStyle = 'rgba(30,20,10,.5)'; c.fill(); }
       if (!ok) { rr(c, x + 3, y + 3, w - 6, h - 30, 10); c.fillStyle = 'rgba(60,40,20,.25)'; c.fill(); }
-      reg('card_' + k, {x, y, w, h, fn: () => b.buy(k)});
+      reg('card_' + k, {x, y, w, h, fn: () => cdHold(b) || b.buy(k)});
       skillBadge(c, b, k, x + 19, y + 19);
     } else {
       rr(c, x + w / 2 - 13, y + 26, 26, 22, 4); P(c, '#c9a227', 2.5);
@@ -2178,7 +2260,7 @@ function sceneBattle(c, dt) {
   const ax = 838, ay = 442, aw = 112, ah = 90;
   if (b.abilOn()) {
     const ready = b.abil >= b.abilMax;
-    button(c, ax, ay, aw, ah, '', ready ? '#e0442f' : '#8a6a4a', () => b.useAbil(), {off:!ready});
+    button(c, ax, ay, aw, ah, '', ready ? '#e0442f' : '#8a6a4a', () => cdHold(b) || b.useAbil(), {off:!ready});
     for (let i = 0; i < 3; i++) { c.save(); c.translate(ax + 34 + i * 20, ay + 32); c.rotate(1.1); line(c, [-12, 0, 8, 0], OL, 4); line(c, [-12, 0, 8, 0], '#ffe3a3', 2); poly(c, [8, -4, 15, 0, 8, 4]); P(c, '#dfe7ee', 1.5); c.restore(); }
     txt(c, 'Pfeilhagel', ax + aw / 2, ay + 66, 19, '#fff');
     if (!ready) { rr(c, ax + 10, ay + 78, aw - 20, 7, 3); c.fillStyle = '#3a2a22'; c.fill(); rr(c, ax + 10, ay + 78, (aw - 20) * b.abil / b.abilMax, 7, 3); c.fillStyle = '#ffe14d'; c.fill(); }
@@ -2187,12 +2269,13 @@ function sceneBattle(c, dt) {
   }
   if (!b.over && !save.seen.sk && b.deck.some(k => b.skillReady(k))) { save.seen.sk = 1; store(); toast = {s:'Spezialfähigkeit bereit! Tippe auf den leuchtenden Knopf oben links auf der Karte.', t:5}; }
   if ((b.aiLvl || b.rk || b instanceof Battle && b.pvp) && b.t > 120 && !b.siegeMsg) { b.siegeMsg = true; toast = {s:'Belagerung! Beide Burgen bröckeln jetzt.', t:3}; }
-  if (toast && !tutHold() && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
+  if (toast && !tutHold() && !cdHold(b) && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
   // Ende
   if (b.over && !res) {
     endTimer += dt;
     if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk) { res.t0 = T; if (res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); else if (res.nch) setTimeout(() => sfx('chest'), 1500); } if (res.rk) topPush(); }
   }
+  if (!res && !oppView) drawStartSig(c, b, dt);
   if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
   if (res) { oppView = false; drawResult(c); }
   else if (paused && !b.pvp && !tutHold()) drawPause(c);
@@ -2567,7 +2650,7 @@ function netRematchTick(dt) {
     const lag = B.lag || 0.2, dm = B.dm;
     if (!o.presence.lo) return;
     NET.round++;
-    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!dm}); B.sfx = sfx; B.lag = lag;
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!dm}); B.sfx = sfx; B.lag = lag; startSig(B);
     NET.lastOpp = now; NET.push = 0;
   } else { // Gast wartet auf den ersten Spielstand der neuen Runde
     const st = o.presence.st;
@@ -2601,7 +2684,7 @@ function sceneNetWait(c, dt) {
   if (o.presence.lo && o.presence.lo.v !== VERSION) { netAbort(shortName(NET.oppName) + ' spielt noch die alte CastleRun-Version. Für Duelle braucht ihr beide Version 2.'); return; }
   if (o.presence.lo && o.presence.lo.dv !== DUEL_V) { netAbort('Ihr habt verschiedene Duell-Regeln. Ladet beide die Seite neu und versucht es nochmal.'); return; }
   if (NET.role === 'h' && o.presence.lo) {
-    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!save.dtree}); B.sfx = sfx; duelToast(B.dm, true); res = null; endTimer = 0; scene = 'battle';
+    B = new Battle(30, save, {pvp:o.presence.lo, tree:!!save.dtree}); B.sfx = sfx; duelToast(B.dm, true); res = null; endTimer = 0; scene = 'battle'; startSig(B);
     B.lag = NET.mr && NET.mr.relay ? 0.8 : 0.2; NET.peKey = ''; // Startwert, wird mit jedem Befehl des Gastes nachgemessen
     NET.lastOpp = performance.now(); NET.push = 0;
   } else if (NET.role === 'g' && o.presence.lo && o.presence.st) {
@@ -2614,7 +2697,7 @@ function netBattleTick(dt) {
   const now = performance.now(), o = oppInMatch();
   if (o) NET.lastOpp = now;
   if (NET.role === 'h') {
-    if (o && Array.isArray(o.presence.cmd)) {
+    if (o && Array.isArray(o.presence.cmd) && !cdHold(B)) { // während des Startsignals bleiben Befehle liegen
       for (const cm of o.presence.cmd) {
         if (!Array.isArray(cm) || typeof cm[0] !== 'number' || cm[0] <= NET.ack) continue;
         NET.ack = cm[0];
@@ -2637,7 +2720,7 @@ function netBattleTick(dt) {
     }
     if ((NET.push -= dt) <= 0 && NET.mr) {
       NET.push = NET.mr.relay ? 0.45 : 0.12;
-      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now); st.rd = NET.round || 1;
+      const st = B.snapshot(); st.ak = NET.ack; st.pt = Math.round(now); st.rd = NET.round || 1; if (B.cd > 0) st.cd = Math.round(B.cd * 100);
       while (JSON.stringify(st).length > 3500 && st.u.length) { st.u.pop(); st.p.pop(); }
       NET.mr.presence({st}).catch(() => {});
     }
@@ -2681,6 +2764,9 @@ class NetView {
   useAbil() { if (this.over || this.S[1].abil < this.abilMax) return false; NET.cmd('a'); this.S[1].abil = 0; sfx('abil'); return true; }
   apply(s) {
     if (!s || !Array.isArray(s.h)) return;
+    const cd = (+s.cd || 0) / 100; // Startsignal: Gastgeber gibt den Takt vor, danach zählt der Gast selbst weiter
+    if (this.cd === undefined) { this.cd = Math.min(CD_LEN, cd); this.go = cd > 0 ? 0 : 9; if (cd > 0) sfx('fanfare', {left:this.cd}); }
+    else if (!cd) this.cd = 0;
     const num = v => +v || 0;
     if (s.ov) this.over = -num(s.ov);
     if (typeof s.ak === 'number') { NET.ack = Math.max(NET.ack, s.ak); NET.cmds = NET.cmds.filter(c => c[0] > NET.ack); }
@@ -3042,10 +3128,11 @@ window.addEventListener('keydown', e => {
   if (showSet) { if (e.key === 'Escape') closeSet(); return; }
   if (TUT && TUT.i < 3) return; // Tutorial-Schritte im Kampf: nur getippt
   if (scene === 'battle' && B && !res) {
+    if ((e.key === 'p' || e.key === 'Escape') && !B.pvp) paused = !paused;
+    if (cdHold(B)) return; // Startsignal läuft
     const n = parseInt(e.key, 10), dk = B.deck || []; if (n >= 1 && n <= 8 && dk[n - 1]) { if (e.shiftKey) B.useSkill(dk[n - 1]); else B.buy(dk[n - 1]); }
     const qi = 'qwertzui'.indexOf(e.key); if (qi >= 0 && dk[qi]) B.useSkill(dk[qi]);
     if (e.key === ' ') B.useAbil();
-    if ((e.key === 'p' || e.key === 'Escape') && !B.pvp) paused = !paused;
   }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden && scene === 'battle' && B && !B.pvp && !res) paused = true; });
@@ -3522,7 +3609,7 @@ function skillBadge(c, b, k, x, y) {
   circ(c, x, y, r); P(c, ready ? '#e0442f' : '#5a3a22', 2.5);
   if (cd > 0) { c.beginPath(); c.moveTo(x, y); c.arc(x, y, r - 2, -Math.PI / 2, -Math.PI / 2 + TAU * (1 - Math.min(1, cd / full))); c.closePath(); c.fillStyle = 'rgba(255,207,51,.4)'; c.fill(); }
   skillIcon(c, x, y, 10, ready ? '#ffe14d' : has ? '#b29f7c' : '#7d6a58');
-  if (has) btns.push({x:x - 20, y:y - 20, w:42, h:42, fn:() => { if (!b.useSkill(k) && cd > 0) toast = {s:SKILLS[k].n + ' lädt noch ' + Math.ceil(cd) + ' s.', t:1.5}; }});
+  if (has) btns.push({x:x - 20, y:y - 20, w:42, h:42, fn:() => { if (cdHold(b)) return; if (!b.useSkill(k) && cd > 0) toast = {s:SKILLS[k].n + ' lädt noch ' + Math.ceil(cd) + ' s.', t:1.5}; }});
 }
 let kSel = 'bauer', kTab = 'baum', kMsg = null;
 function sceneKrieger(c, dt) {
@@ -3636,7 +3723,7 @@ let rkMsg = null, SR = null;
 function myAvgPts() { const d = rankedDeck(save); return Math.ceil(d.reduce((n, k) => n + trUsed(save.tr[k] || trNew()), 0) / d.length); }
 function startSearch() { SR = {t:0, bot:makeBot(save.rk.rp, undefined, myAvgPts(), rankedAvgLv(save)), dur:1.3 + Math.random() * 1.7, snd:0}; B = null; res = null; scene = 'search'; }
 function startRanked(bot) {
-  B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle';
+  B = new Battle(30, save, {rk:bot}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle'; startSig(B);
   toast = {s:'Rangliste: Deine Krieger kämpfen mit ihrer eigenen Stufe. Konter den Gegner und nutze Spezialfähigkeiten!', t:3.5};
 }
 // Ligen-Leiter: alle 10 Ligen nebeneinander, die aktuelle gross, erreichte farbig, noch offene grau

@@ -376,7 +376,7 @@ function progressScore(s) {
 }
 // Duell: alle Werte gleich (Stufe 10, gleiche Burg, alle Krieger). Zwei Modi, der Gastgeber wählt:
 // ohne Skillbaum = exakt gleiche Werte; mit Skillbaum = beide 10 Punkte, eigene Ast-Wahl (fehlende Punkte automatisch).
-const DUEL_V = 3;
+const DUEL_V = 4; // 4: Startsignal vor dem Duell
 function trFill(a, pts) { // fehlende Skillpunkte setzen: zuerst im meistgenutzten Ast, Knoten der Reihe nach
   a = trValid(a) ? a.slice() : trNew();
   const sum = b => a[b * 3] + a[b * 3 + 1] + a[b * 3 + 2];
