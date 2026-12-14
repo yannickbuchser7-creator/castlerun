@@ -1091,7 +1091,8 @@ function sfx(n, o) {
 }
 
 // ---------- Szenen ----------
-let toast2 = null;
+let toast2 = null, UIR = {}; // UIR: Lage der Knöpfe mit id in diesem Bild (für das Tutorial)
+function reg(id, e) { UIR[id] = {x:e.x, y:e.y, w:e.w, h:e.h, b:e.fn ? e : null}; if (e.fn) btns.push(e); }
 let scene = 'title', B = null, demo = null, res = null, paused = false, speed = 1, page = 0, T = 0, btns = [], endTimer = 0, toast = null;
 const press = {x:-1, y:-1, on:false};
 
@@ -1103,7 +1104,9 @@ function button(c, x, y, w, h, label, col, fn, opt) {
   rr(c, x, y + dy, w, h, 14); P(c, opt.off ? '#9a9088' : col, 3.5);
   rr(c, x + 6, y + dy + 5, w - 12, h * 0.3, 8); c.fillStyle = 'rgba(255,255,255,.25)'; c.fill();
   if (label) txt(c, label, x + w / 2, y + h / 2 + dy + 1, opt.size || 26, '#fff');
-  if (fn && !opt.off) btns.push({x, y, w, h, fn});
+  const e = fn && !opt.off ? {x, y, w, h, fn} : null;
+  if (e) btns.push(e);
+  if (opt.id) UIR[opt.id] = {x, y, w, h, b:e};
   return dy;
 }
 function panel(c, x, y, w, h, col) { rr(c, x + 6, y + 8, w, h, 18); c.fillStyle = 'rgba(42,26,18,.6)'; c.fill(); rr(c, x, y, w, h, 18); P(c, col || '#d9c294', 4); }
@@ -1136,7 +1139,8 @@ function startAi() {
 }
 function startLevel(L) {
   B = new Battle(L, save); B.sfx = sfx; res = null; endTimer = 0; paused = false; scene = 'battle';
-  if (L === 1 && !save.stars[1]) toast = {s:'Tippe unten auf einen Kämpfer, um ihn loszuschicken!', t:6};
+  if (!save.seen.tut && save.max <= 2 && !TUT) tutStart(false);
+  if (L === 1 && !save.stars[1] && !TUT) toast = {s:'Tippe unten auf einen Kämpfer, um ihn loszuschicken!', t:6};
   if (L % 10 === 0) toast = {s:'Boss-Level! Der Schwarze Ritter kommt.', t:4};
 }
 
@@ -1173,13 +1177,13 @@ function sceneBattle(c, dt) {
     if (B !== b) return; // Revanche gestartet oder Duell abgebrochen
     let s = dt; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; }
     if (!b.over) marchTick(b, dt);
-  } else if (!paused && !res) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
+  } else if (!paused && !res && !tutHold()) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
   else if (res) b.update(dt);
   drawBattleField(c, b);
   // HUD oben
   hpBig(c, 64, 12, 240, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
   hpBig(c, W - 304, 12, 290, b.ec / b.ecMax, '#ff5a3c', Math.ceil(b.ec) + (b.pvp ? ' ' + shortName(NET.oppName) : b.rk ? ' ' + shortName(b.rk.name) : b.aiLvl ? ' KI-Burg' : ' Feindesburg'), true);
-  rr(c, 64, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 86, 65, 12); txt(c, String(Math.max(0, Math.floor(b.coins))), 106, 66, 26, '#ffe14d', 'left');
+  rr(c, 64, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 86, 65, 12); UIR.coins = {x:64, y:46, w:150, h:38}; txt(c, String(Math.max(0, Math.floor(b.coins))), 106, 66, 26, '#ffe14d', 'left');
   if (b.pvp) {
     txt(c, 'Online-Duell', W / 2, 26, 30, '#fff');
     if (!res) { button(c, W / 2 - 130, 48, 130, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22}); button(c, W / 2 + 6, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; }, {size:22}); }
@@ -1211,7 +1215,7 @@ function sceneBattle(c, dt) {
       if (lv > 1 || b.rk) { circ(c, x + w - 14, y + 14, 11); P(c, '#2f7de1', 2.5); txt(c, String(lv), x + w - 14, y + 15, 15, '#fff'); }
       if (b.cool[k] > 0) { const r = b.cool[k] / d.cd; rr(c, x + 3, y + 3, w - 6, (h - 6) * Math.min(1, r), 10); c.fillStyle = 'rgba(30,20,10,.5)'; c.fill(); }
       if (!ok) { rr(c, x + 3, y + 3, w - 6, h - 30, 10); c.fillStyle = 'rgba(60,40,20,.25)'; c.fill(); }
-      btns.push({x, y, w, h, fn: () => b.buy(k)});
+      reg('card_' + k, {x, y, w, h, fn: () => b.buy(k)});
       skillBadge(c, b, k, x + 19, y + 19);
     } else {
       rr(c, x + w / 2 - 13, y + 26, 26, 22, 4); P(c, '#c9a227', 2.5);
@@ -1232,7 +1236,7 @@ function sceneBattle(c, dt) {
   }
   if (!b.over && !save.seen.sk && b.deck.some(k => b.skillReady(k))) { save.seen.sk = 1; store(); toast = {s:'Spezialfähigkeit bereit! Tippe auf den leuchtenden Knopf oben links auf der Karte.', t:5}; }
   if ((b.aiLvl || b.rk || b instanceof Battle && b.pvp) && b.t > 120 && !b.siegeMsg) { b.siegeMsg = true; toast = {s:'Belagerung! Beide Burgen bröckeln jetzt.', t:3}; }
-  if (toast && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
+  if (toast && !tutHold() && (toast.t -= dt) > 0) { panel(c, W / 2 - 320, 100, 640, 54, '#e6d3a8'); txt(c, toast.s, W / 2, 128, toast.s.length > 52 ? 18 : 24, '#2f7de1'); }
   // Ende
   if (b.over && !res) {
     endTimer += dt;
@@ -1240,7 +1244,7 @@ function sceneBattle(c, dt) {
   }
   if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
   if (res) { oppView = false; drawResult(c); }
-  else if (paused && !b.pvp) drawPause(c);
+  else if (paused && !b.pvp && !tutHold()) drawPause(c);
 }
 
 function drawPause(c) {
@@ -1291,7 +1295,7 @@ function drawResult(c) {
   }
   const nx = res.win && res.L < MAXLV;
   button(c, W / 2 - 230, 396, 140, 58, 'Karte', '#8a6a4a', () => go('map'), {size:24});
-  button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'res_shop'});
   button(c, W / 2 + 90, 396, 140, 58, nx ? 'Weiter' : 'Nochmal', '#3f8a30', () => startLevel(nx ? res.L + 1 : res.L), {size:24});
 }
 
@@ -1310,11 +1314,13 @@ function sceneTitle(c, dt) {
   button(c, W / 2 - 316, 262, 304, 66, 'Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:34});
   button(c, W / 2 + 12, 262, 304, 66, 'Rangliste', '#7a2fb0', () => go('ranked'), {size:34});
   if (save.chests.length) { circ(c, W / 2 + 306, 266, 15); P(c, '#e0442f', 3); txt(c, String(save.chests.length), W / 2 + 306, 267, 18, '#fff'); }
-  button(c, W / 2 - 316, 342, 152, 54, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20});
-  button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 - 316, 342, 152, 54, 'Fähigkeitsbaum', '#b8862b', () => go('krieger'), {size:20, id:'menu_tree'});
+  button(c, W / 2 - 156, 342, 152, 54, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'menu_shop'});
   button(c, W / 2 + 4, 342, 152, 54, 'Bestenliste', '#1f7a6a', openTop, {size:22});
   button(c, W / 2 + 164, 342, 152, 54, 'Online-Duell', '#c0392b', () => go('online'), {size:21});
   kronenBadge(c, W - 166, 14); goldBadge(c, W - 166, 60);
+  button(c, W - 166, 108, 150, 40, 'Tutorial', '#e08a2f', () => tutStart(true), {size:22});
+  if (!save.seen.tut && save.max > 2 && !save.seen.tutHint && !(toast2 && toast2.t > 0)) { save.seen.tutHint = 1; store(); toast2 = {s:'Neu: Tippe oben rechts auf «Tutorial» für eine kurze Führung zu Aufwerten und Skillbaum.', t:7}; }
   if (!save.seen.v2) { save.seen.v2 = 1; store(); toast2 = {s:'Neu: Mönch und Berserker, Skillbäume, Spezialfähigkeiten, Rangliste mit Truhen und Skins!', t:7}; }
   if (toast2 && (toast2.t -= dt) > 0) { panel(c, W / 2 - 330, 410, 660, 46, '#e6d3a8'); small(c, toast2.s, W / 2, 433, '#2f7de1', 'center', 15); }
   btns.unshift({x:W / 2 - 200, y:20, w:400, h:200, fn:adminTap});
@@ -1348,7 +1354,7 @@ function sceneMap(c) {
   if (page < pages - 1) button(c, W - 84, 220, 64, 80, '>', '#8a6a4a', () => page++, {size:40});
   txt(c, 'Seite ' + (page + 1) + ' / ' + pages, W / 2, 470, 22, '#fff');
   button(c, 20, 460, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
-  button(c, W - 230, 460, 210, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W - 230, 460, 210, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'map_shop'});
 }
 
 const UPG_INFO = {
@@ -1383,10 +1389,10 @@ function heartIco(c, x, y, s) {
 }
 function swordIco(c, x, y, s) { c.save(); c.translate(x, y + 7 * s); c.rotate(0.6); c.scale(s * 0.9, s * 0.9); sword(16)(c); c.restore(); }
 // Kaufen-Knopf mit Krone und Preis; zeigt «Max» oder fehlende Kronen
-function buyBtn(c, x, y, w, h, mx, cost, fn, sz) {
+function buyBtn(c, x, y, w, h, mx, cost, fn, sz, id) {
   sz = sz || 22;
   if (mx) { rr(c, x, y + 4, w, h, 14); c.fillStyle = OL; c.fill(); rr(c, x, y, w, h, 14); P(c, '#b8860b', 3.5); star(c, x + w / 2 - 34, y + h / 2, 10, '#ffe14d'); txt(c, 'Max', x + w / 2 + 8, y + h / 2 + 1, sz, '#fff'); return; }
-  const can = save.kronen >= cost, dy = button(c, x, y, w, h, '', '#3f8a30', fn, {off:!can});
+  const can = save.kronen >= cost, dy = button(c, x, y, w, h, '', '#3f8a30', fn, {off:!can, id});
   c.font = sz + 'px ' + FONT; const lab = w >= 150 ? 'Ausbauen' : 'Stufe +1', tw = c.measureText(lab).width, nw = c.measureText(String(cost)).width;
   const tot = tw + 14 + 22 + 4 + nw, x0 = x + (w - tot) / 2, cy = y + h / 2 + dy + 1;
   txt(c, lab, x0, cy, sz, '#fff', 'left');
@@ -1403,9 +1409,9 @@ function sceneShop(c) {
   txt(c, 'Ausbauen', W / 2, 36, 44, '#ffe14d');
   kronenBadge(c, W - 166, 14);
   button(c, 66, 12, 120, 44, 'Burg', shopTab === 'burg' ? '#c0392b' : '#5a4636', () => { shopTab = 'burg'; }, {size:24});
-  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#5a4636', () => { shopTab = 'unit'; }, {size:24});
+  button(c, 196, 12, 140, 44, 'Kämpfer', shopTab === 'unit' ? '#c0392b' : '#5a4636', () => { shopTab = 'unit'; }, {size:24, id:'tab_unit'});
   if (shopTab === 'burg') shopBurg(c); else shopUnits(c);
-  button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
+  button(c, 20, 470, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24, id:'shop_back'});
   button(c, W - 200, 470, 180, 56, 'Zum Feldzug', '#3f8a30', () => { page = Math.floor((save.max - 1) / 20); go('map'); }, {size:24});
 }
 function shopBurg(c) {
@@ -1471,7 +1477,7 @@ function shopUnits(c) {
     const sp = spFor(l), sp1 = !mx && spFor(l + 1) > sp;
     rr(c, x + 78, y + 118, w - 86, 18, 9); c.fillStyle = sp1 ? '#7a2fb0' : 'rgba(122,47,176,.35)'; c.fill();
     small(c, sp + ' Skillpunkte' + (sp1 ? ' › ' + (sp + 1) : ''), x + 78 + (w - 86) / 2, y + 128, '#fff', 'center', 11);
-    buyBtn(c, x + 10, y + 144, w - 20, 38, mx, cost, () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, 19);
+    buyBtn(c, x + 10, y + 144, w - 20, 38, mx, cost, () => { save.kronen -= cost; save.ul[k] = l + 1; store(); sfx('buy'); }, 19, 'up_' + k);
   });
   shopHint(c, 'Kaserne-Bonus (+' + Math.round(save.up.kaserne * 7) + ' %) ist eingerechnet. Skills, Skins und Deck: Menü «Fähigkeitsbaum».');
 }
@@ -2083,6 +2089,7 @@ window.addEventListener('pointerup', () => { press.on = false; if (drag) { const
 window.addEventListener('keydown', e => {
   if (DLG.classList.contains('on')) return;
   if (showSet) { if (e.key === 'Escape') closeSet(); return; }
+  if (TUT && TUT.i < 3) return; // Tutorial-Schritte im Kampf: nur getippt
   if (scene === 'battle' && B && !res) {
     const n = parseInt(e.key, 10), dk = B.deck || []; if (n >= 1 && n <= 8 && dk[n - 1]) { if (e.shiftKey) B.useSkill(dk[n - 1]); else B.buy(dk[n - 1]); }
     const qi = 'qwertzui'.indexOf(e.key); if (qi >= 0 && dk[qi]) B.useSkill(dk[qi]);
@@ -2615,7 +2622,7 @@ function sceneKrieger(c, dt) {
         txt(c, (ni === 2 ? '★ ' : '') + nd.n, x + 15, y + 13, 15, ni === 2 ? '#c0392b' : '#5a3a22', 'left', r ? '#f6e0a0' : can ? '#f6ecd2' : '#b5a68a');
         for (let j = 0; j < mx; j++) { circ(c, x + w - 11 - j * 13, y + 12, 5); P(c, j < r ? br.c : '#e6d3a8', 1.5); }
         wrapText(c, nd.d, x + 15, y + 29, w - 22, 12, '#5a3a22', 11);
-        if (can) btns.push({x, y, w, h, fn:() => { a[idx]++; store(); sfx('buy'); }});
+        reg('node_' + k + '_' + idx, {x, y, w, h, fn:can ? () => { a[idx]++; store(); sfx('buy'); } : null});
       });
     });
     small(c, 'Stufe ' + lv + ': ' + pts + ' von ' + SP + ' Punkten, frei ' + left + (lv < UMAX ? ' · nächster Punkt auf Stufe ' + (pts * 2 + 2) : ' · alle Punkte!') + ' · ★ braucht 3 im Ast', 344, 450, left ? '#3f8a30' : '#5a3a22', 'left', 12);
@@ -2896,11 +2903,103 @@ function drawOpp(c, b) {
   btns.push({x:776, y:26, w:150, h:44, fn:closeOpp});
 }
 
+// ---------- Tutorial: Live-Führung durch Einsetzen, Aufwerten und Skillen ----------
+// Beim ersten Feldzug-Kampf automatisch (save.seen.tut), danach jederzeit über «Tutorial» im Hauptmenü.
+// Jeder Schritt hebt einen echten Knopf hervor; nur dieser (und «Überspringen») reagiert.
+let TUT = null;
+function tutStart(replay) {
+  TUT = {i:0, replay, k:'bauer', t:0, gift:0};
+  if (replay) { go('title'); startLevel(1); }
+}
+function tutEnd() { TUT = null; if (!save.seen.tut) { save.seen.tut = 1; store(); } }
+function tutHold() { return !!(TUT && TUT.i < 3 && scene === 'battle' && B && !res); }
+function tutNext() { TUT.i++; TUT.t = 0; TUT.enter = false; }
+function tutPick() { // welcher Krieger wird aufgewertet: zuerst der Bauer, sonst der erste, der noch steigen kann
+  const ok = ORDER.filter(k => UNITS[k].unlock <= save.max && (save.ul[k] || 1) < UMAX);
+  return ok.find(k => save.kronen >= unitCost(k, save.ul[k] || 1)) || ok[0] || 'bauer';
+}
+function tutNode(k) { const a = save.tr[k], pts = spFor(save.ul[k] || 1); for (let i = 0; i < 9; i++) if (trCan(a, i, pts)) return i; return -1; }
+// Schritte: {sc: Szene passt?, id: Ziel-Knopf (oder Liste), s: Text, tap: Ziel tippen schaltet weiter}
+const TUT_STEPS = [
+  {sc:() => scene === 'battle' && B && !res, id:() => Object.keys(UIR).find(i => i.startsWith('card_')), tap:true,
+   h:'Krieger einsetzen', s:() => 'Unten sind deine Krieger. Tippe auf die Karte, um einen Krieger in die Schlacht zu schicken!'},
+  {sc:() => scene === 'battle' && B && !res, id:() => 'coins',
+   h:'Münzen', s:() => 'Jeder Krieger kostet Münzen (Zahl unten auf der Karte). Münzen kommen laufend dazu, und für jeden besiegten Feind gibt es mehr.'},
+  {sc:() => scene === 'battle' && B && !res, id:() => null,
+   h:'Los geht\'s', s:() => 'Zerstöre die Feindesburg rechts! Schick laufend Krieger los. Nach dem Kampf zeige ich dir, wie du sie stärker machst.' + (TUT.replay ? ' (Verlassen geht über II und Aufgeben.)' : '')},
+  {wait:true}, // Kampf läuft frei, bis er vorbei ist
+  {sc:() => (scene === 'battle' && res && !res.rk && !res.ai && !res.pvp) || scene === 'map' || scene === 'title', id:() => ['res_shop', 'map_shop', 'menu_shop'].find(i => UIR[i]), tap:true,
+   h:'Krieger aufwerten', s:() => 'Für jeden Kampf bekommst du Kronen. Damit machst du deine Krieger stärker. Tippe auf «Ausbauen».'},
+  {sc:() => scene === 'shop', id:() => 'tab_unit', tap:true, skip:() => shopTab === 'unit',
+   h:'Reiter Kämpfer', s:() => 'Hier verbesserst du jeden Krieger einzeln. Tippe auf den Reiter «Kämpfer».'},
+  {sc:() => scene === 'shop' && shopTab === 'unit', id:() => 'up_' + TUT.k, tap:() => !!(UIR['up_' + TUT.k] && UIR['up_' + TUT.k].b),
+   enter:() => {
+     TUT.k = tutPick(); const l = save.ul[TUT.k] || 1, cost = unitCost(TUT.k, l);
+     if (!save.seen.tut && l < UMAX && save.kronen < cost) { TUT.gift = cost - save.kronen; save.kronen = cost; store(); }
+   },
+   h:'Stufe erhöhen', s:() => {
+     const k = TUT.k, l = save.ul[k] || 1, cost = unitCost(k, l), n = UNITS[k].name;
+     if (l >= UMAX) return n + ' ist schon auf der höchsten Stufe. Hier steigerst du sonst mit Kronen die Stufe: mehr Leben und Schaden.';
+     if (save.kronen < cost) return 'Für Stufe ' + (l + 1) + ' braucht ' + n + ' ' + cost + ' Kronen. Du hast ' + save.kronen + '. Kronen gibt es für jeden Kampf, dann tippst du hier.';
+     return (TUT.gift ? 'Geschenk: ' + TUT.gift + ' Kronen! ' : '') + 'Tippe auf den grünen Knopf: ' + n + ' steigt auf Stufe ' + (l + 1) + '. Mehr Leben, mehr Schaden, und alle 2 Stufen gibt es 1 Skillpunkt.';
+   }},
+  {sc:() => scene === 'shop', id:() => 'shop_back', tap:true,
+   h:'Zum Fähigkeitsbaum', s:() => 'Stark! Skillpunkte setzt du im Fähigkeitsbaum ein. Tippe auf «Zurück» ins Hauptmenü.'},
+  {sc:() => scene === 'title', id:() => 'menu_tree', tap:true, after:() => { kSel = TUT.k; kTab = 'baum'; },
+   h:'Fähigkeitsbaum', s:() => 'Tippe auf «Fähigkeitsbaum».'},
+  {sc:() => scene === 'krieger', id:() => { const n = tutNode(TUT.k); return n >= 0 ? 'node_' + TUT.k + '_' + n : null; }, tap:() => tutNode(TUT.k) >= 0,
+   enter:() => { kSel = TUT.k; kTab = 'baum'; },
+   h:'Skillen', s:() => tutNode(TUT.k) >= 0 ? 'Jeder Krieger hat 3 Äste. Tippe auf die grün umrandete Fähigkeit, um deinen Skillpunkt einzusetzen.'
+     : UNITS[TUT.k].name + ' hat gerade keinen freien Skillpunkt. Neue Punkte gibt es alle 2 Stufen. Grün umrandete Felder kannst du antippen.'},
+  {sc:() => scene === 'krieger', id:() => null, last:true,
+   h:'Geschafft!', s:() => '★-Fähigkeiten brauchen 3 Punkte im selben Ast. «Zurücksetzen» verteilt alle Punkte neu. Die Führung findest du jederzeit im Hauptmenü unter «Tutorial».'}
+];
+function tutDraw(c, dt) {
+  const st = TUT_STEPS[TUT.i];
+  if (!st) { tutEnd(); return; }
+  if (st.wait) { if (scene !== 'battle' || res) tutNext(); return; }
+  if (!st.sc()) return; // falscher Bildschirm: Führung wartet (z. B. Einstellungen offen)
+  if (!TUT.enter) { TUT.enter = true; if (st.enter) st.enter(); }
+  if (st.skip && st.skip()) { tutNext(); return; }
+  TUT.t += dt;
+  const id = st.id(), r = id && UIR[id], tapOk = r && r.b && (typeof st.tap === 'function' ? st.tap() : st.tap);
+  // abdunkeln, Ziel ausgespart
+  const a = Math.min(1, TUT.t * 4), pad = 6;
+  c.save(); c.globalAlpha = 0.62 * a; c.fillStyle = '#0c0705';
+  c.beginPath(); c.rect(-EX, -EY, W + 2 * EX, H + 2 * EY);
+  if (r) { if (c.roundRect) c.roundRect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad, 14); else c.rect(r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad); }
+  c.fill('evenodd'); c.restore();
+  if (r) { // pulsierender Rahmen und Zeigefinger
+    const p = 0.5 + 0.5 * Math.sin(T * 6);
+    rr(c, r.x - pad, r.y - pad, r.w + 2 * pad, r.h + 2 * pad, 14); c.lineWidth = 3 + p * 3; c.strokeStyle = '#ffe14d'; c.stroke();
+    const up = r.y + r.h / 2 > H / 2, cx = r.x + r.w / 2, bob = Math.sin(T * 6) * 7;
+    c.save(); c.translate(cx, up ? r.y - pad - 14 - bob : r.y + r.h + pad + 14 + bob); if (!up) c.rotate(Math.PI);
+    poly(c, [0, 0, -16, -20, -7, -20, -7, -42, 7, -42, 7, -20, 16, -20]); P(c, '#ffe14d', 3); c.restore();
+  }
+  // Sprechblase
+  const pw = 600, ph = st.last ? 150 : 128, top = r ? r.y + r.h / 2 > H / 2 : false;
+  let py = r ? (top ? Math.max(70, r.y - ph - 70) : Math.min(H - ph - 10, r.y + r.h + 70)) : H / 2 - ph / 2;
+  if (r && top && py + ph > r.y - 60) py = Math.max(8, r.y - ph - 62);
+  const px = W / 2 - pw / 2;
+  panel(c, px, py, pw, ph, '#f6ecd2');
+  txt(c, st.h, px + 22, py + 22, 24, '#c0392b', 'left', '#f6ecd2');
+  const vis = TUT_STEPS.filter(q => !q.wait);
+  small(c, 'Tutorial · ' + (vis.indexOf(st) + 1) + ' / ' + vis.length, px + pw - 20, py + 20, '#8a6a4a', 'right', 12);
+  wrapText(c, st.s(), px + 22, py + 50, pw - 44, 19, '#2a1a12', 16);
+  // nur Ziel und Tutorial-Knöpfe sind aktiv
+  const keep = [];
+  if (tapOk) keep.push({x:r.x, y:r.y, w:r.w, h:r.h, fn:() => { r.b.fn(); if (st.after) st.after(); tutNext(); }});
+  btns = keep;
+  if (!st.last) button(c, px + pw - 150, py + ph - 42, 132, 32, 'Überspringen', '#8a6a4a', () => { tutEnd(); }, {size:16});
+  if (!tapOk) button(c, px + pw - (st.last ? 150 : 290), py + ph - 42, st.last ? 132 : 128, 32, st.last ? 'Los geht\'s!' : 'Weiter', '#3f8a30', () => { if (st.last) tutEnd(); else { if (st.after) st.after(); tutNext(); } }, {size:18});
+  else small(c, 'Tippe auf den leuchtenden Knopf', px + 22, py + ph - 24, '#3f8a30', 'left', 13);
+}
+
 let last = performance.now();
 function frame(now) {
   if (!OPT.gfx && now - last < 30) { requestAnimationFrame(frame); return; }
   const dt = Math.min(0.05, (now - last) / 1000); last = now; T += dt;
-  btns = [];
+  btns = []; UIR = {};
   ctx.setTransform(scale * DPR, 0, 0, scale * DPR, EX * scale * DPR, EY * scale * DPR);
   ctx.fillStyle = '#120d22'; FULL(ctx);
   if (scene === 'battle' && B) sceneBattle(ctx, dt);
@@ -2916,7 +3015,7 @@ function frame(now) {
   else if (scene === 'chest') sceneChest(ctx, dt);
   else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
-  if (showSet) drawSettings(ctx); else if (!DLG.classList.contains('on')) gearBtn(ctx);
+  if (showSet) drawSettings(ctx); else if (!DLG.classList.contains('on')) { gearBtn(ctx); if (TUT) tutDraw(ctx, dt); }
   requestAnimationFrame(frame);
 }
 resize();
