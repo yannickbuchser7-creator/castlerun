@@ -177,19 +177,50 @@ function chestOdds(tier) { // Wahrscheinlichkeit je Seltenheit
   const e = 0.08 + tier * 0.025, l = 0.015 + tier * 0.012, s = 0.26 + tier * 0.02;
   return [1 - e - l - s, s, e, l];
 }
+// Burg-Skins: nur aus Diamant- (4) und Legendentruhen (5), rein optisch
+const CASTLES = [
+  {id:'eis',     n:'Eisburg',     r:2},
+  {id:'knochen', n:'Knochenburg', r:2},
+  {id:'lava',    n:'Lavaburg',    r:3},
+  {id:'geist',   n:'Geisterburg', r:3}
+];
+const CASTLE_BY = {}; CASTLES.forEach(s => CASTLE_BY[s.id] = s);
+const CASTLE_CH = [0, 0, 0, 0, 0.1, 0.18]; // Chance auf einen Burg-Skin je Truhe
+const CHEST_KR = [3, 5, 8, 12, 18, 25];      // Kronen je Truhe (nur Feldzug, im Duell und in der Rangliste ohne Wirkung)
+const PITY = 10;                             // spätestens jede 10. Truhe mindestens Episch
+function pityLeft(sv) { return Math.max(1, PITY - (sv.pity || 0)); }
 function openChest(sv, tier, rand) {
   rand = rand || Math.random;
   const odds = chestOdds(tier); let r = rand(), rar = 0;
   for (let i = 0; i < 4; i++) { if (r < odds[i]) { rar = i; break; } r -= odds[i]; rar = i; }
+  const pity = (sv.pity || 0) >= PITY - 1 && rar < 2;
+  if (pity) rar = 2;
+  const kr = Math.round(CHEST_KR[tier] * cfgF('kr'));
+  let gold = 10 + tier * 6 + Math.floor(rand() * 10);
+  sv.kronen = (sv.kronen || 0) + kr;
+  sv.csk = sv.csk || [];
+  const free = CASTLES.filter(c => !sv.csk.includes(c.id));
+  if (free.length && rand() < CASTLE_CH[tier]) { // Burg-Skin statt Krieger-Skin
+    const w = c => c.r === 3 ? (tier >= 5 ? 2 : 1) : 3, tot = free.reduce((n, c) => n + w(c), 0);
+    let q = rand() * tot, cs = free[free.length - 1];
+    for (const c of free) { q -= w(c); if (q < 0) { cs = c; break; } }
+    sv.csk.push(cs.id); sv.pity = 0;
+    sv.gold = (sv.gold || 0) + gold;
+    return {cs:cs.id, rar:cs.r, dup:false, gold, kr, tier, pity:false};
+  }
   const pool = SKINS.filter(s => s.r === rar), skin = pool[(rand() * pool.length) | 0];
   const k = ORDER[(rand() * ORDER.length) | 0];
   sv.sk = sv.sk || {}; sv.sk[k] = sv.sk[k] || [];
   const dup = sv.sk[k].includes(skin.id);
-  let gold = 10 + tier * 6 + Math.floor(rand() * 10);
   if (dup) gold += DUP_GOLD[rar]; else sv.sk[k].push(skin.id);
   sv.gold = (sv.gold || 0) + gold;
-  return {k, skin:skin.id, rar, dup, gold, tier};
+  sv.pity = rar >= 2 ? 0 : (sv.pity || 0) + 1;
+  return {k, skin:skin.id, rar, dup, gold, kr, tier, pity};
 }
+// Saison-Titel, z. B. «Legende S1»: Schlüssel 'liga-saison'
+function titleOk(t) { return typeof t === 'string' && /^[0-5]-[1-9][0-9]{0,2}$/.test(t); }
+function titleName(t) { if (!titleOk(t)) return ''; const [li, s] = t.split('-'); return LEAGUES[+li].n + ' S' + s; }
+function titleLi(t) { return titleOk(t) ? +t[0] : -1; }
 
 // ---------- Rangliste ----------
 const LEAGUES = [
@@ -205,12 +236,15 @@ function seasonCheck(sv, now) { // neue Saison: Belohnung nach bester Liga, Punk
   const s = seasonOf(now), rk = sv.rk;
   if (!rk.season) { rk.season = s; return null; }
   if (rk.season === s) return null;
-  const li = league(rk.sbest || 0), played = rk.w + rk.l > 0;
+  const li = league(rk.sbest || 0), played = rk.w + rk.l > 0, old = rk.season;
   rk.season = s; rk.rp = Math.floor(rk.rp / 2); rk.sbest = rk.rp;
   if (!played) return null;
   const gold = 100 + li * 150; sv.gold += gold;
   for (let i = 0; i <= Math.min(2, li); i++) addChest(sv, li);
-  return {li, gold, chests:Math.min(2, li) + 1};
+  const ti = li + '-' + old;
+  sv.tis = sv.tis || []; if (!sv.tis.includes(ti)) sv.tis.push(ti);
+  if (titleLi(sv.ti) <= li) sv.ti = ti; // besserer oder gleich guter Titel wird gleich getragen
+  return {li, gold, chests:Math.min(2, li) + 1, ti};
 }
 function addChest(sv, tier) { sv.chests = sv.chests || []; if (sv.chests.length < 30) sv.chests.push(tier); }
 const BOT_A = ['Graf', 'Baron', 'Ritter', 'Lady', 'Hexe', 'Fürst', 'Herzogin', 'Söldner', 'Mönch', 'Jarl'];
@@ -225,8 +259,9 @@ function makeBot(rp, rand, maxPts) { // maxPts: Bots haben nie mehr Skillpunkte 
   const pts = Math.min([2, 4, 5, 6, 8, 10][li], maxPts === undefined ? SP : maxPts);
   for (const k of ORDER) tr[k] = trRandom(rand, pts);
   for (const k of deck) if (rand() < 0.25 + li * 0.1) { const s = SKINS[(rand() * (li >= 3 ? 12 : 7)) | 0]; skin[k] = s.id; }
+  const cs = li >= 4 && rand() < (li >= 5 ? 0.4 : 0.2) ? CASTLES[(rand() * CASTLES.length) | 0].id : '';
   const iq = Math.min(0.95, 0.12 + li * 0.15 + (brp - LEAGUES[li].min) / 4000);
-  return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq};
+  return {name:BOT_A[(rand() * BOT_A.length) | 0] + ' ' + BOT_B[(rand() * BOT_B.length) | 0], rp:brp, li, deck, tr, skin, iq, cs};
 }
 function settleRanked(sv, win, bot) {
   const rk = sv.rk, li0 = league(rk.rp), diff = Math.max(-1, Math.min(1, (bot.rp - rk.rp) / 300));
@@ -257,7 +292,7 @@ const POWS = ['POW!','BAM!','KLONK!','ZACK!','WUMMS!'];
 function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
-  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}}; }
+  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:''}; }
 function defVol() { return {master:0.8, kampf:1, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
@@ -285,6 +320,11 @@ function fixSave(s) {
   o.gold = Math.max(0, Math.floor(+o.gold || 0));
   o.chests = (Array.isArray(o.chests) ? o.chests : []).map(t => Math.max(0, Math.min(5, t | 0))).slice(0, 30);
   o.rk = Object.assign(defRk(), (s && s.rk) || {});
+  o.pity = Math.max(0, Math.min(PITY - 1, Math.floor(+o.pity || 0)));
+  o.csk = [...new Set((Array.isArray(o.csk) ? o.csk : []).filter(id => CASTLE_BY[id]))];
+  o.cs = o.csk.includes(o.cs) ? o.cs : '';
+  o.tis = [...new Set((Array.isArray(o.tis) ? o.tis : []).filter(titleOk))].slice(-40);
+  o.ti = o.tis.includes(o.ti) ? o.ti : '';
   o.seen = Object.assign({}, (s && s.seen) || {});
   o.v = VERSION;
   return o;
@@ -300,7 +340,7 @@ function rankedDeck(sv) {
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
   return d;
 }
-function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {})}; }
+function loadout(sv) { return {v:VERSION, dv:DUEL_V, dm:sv.dtree ? 1 : 0, max:sv.max, up:Object.assign({}, sv.up), ul:Object.assign({}, sv.ul), deck:playDeck(sv), tr:JSON.parse(JSON.stringify(sv.tr || {})), skin:Object.assign({}, sv.skin || {}), cs:sv.cs || '', ti:sv.ti || ''}; }
 function rankedLo(deck, tr, skin) { // Rangliste: alle Werte gleich, es zählen Deck, Skillbaum und Timing
   const ul = {}; ORDER.forEach(k => ul[k] = 10);
   return {v:VERSION, max:MAXLV, up:{mauer:10, schatz:10, kaserne:10, turm:5}, ul, deck, tr, skin:skin || {}};
@@ -326,7 +366,8 @@ function duelLo(lo, tree) {
   for (const k of ORDER) { tr[k] = tree ? trFill(lo && lo.tr && lo.tr[k], SP) : trNew(); const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) skin[k] = id; }
   const d = cleanDeck(lo && lo.deck);
   for (const k of ORDER) if (d.length < DECK && !d.includes(k)) d.push(k);
-  return rankedLo(d, tr, skin);
+  const o = rankedLo(d, tr, skin); o.cs = lo && CASTLE_BY[lo.cs] ? lo.cs : ''; o.ti = lo && titleOk(lo.ti) ? lo.ti : '';
+  return o;
 }
 function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   const n = (v, a, b) => Math.max(a, Math.min(b, Math.floor(+v) || a));
@@ -336,6 +377,7 @@ function cleanLoadout(lo) { // Daten des Online-Gegners begrenzen
   o.skin = {}; for (const k of ORDER) { const id = lo && lo.skin && lo.skin[k]; if (typeof id === 'string' && SKIN_BY[id]) o.skin[k] = id; }
   o.deck = cleanDeck(lo && lo.deck, o.max);
   if (!o.deck.length) o.deck = ORDER.filter(k => UNITS[k].unlock <= o.max).slice(0, DECK);
+  o.cs = lo && typeof lo.cs === 'string' && CASTLE_BY[lo.cs] ? lo.cs : ''; o.ti = lo && titleOk(lo.ti) ? lo.ti : '';
   return o;
 }
 
@@ -346,7 +388,7 @@ function sideFrom(lo) {
   mul.boss = pm; mod.boss = {};
   const hp = Math.round(800 * (1 + 0.2 * u.mauer));
   const deck = lo.deck && lo.deck.length ? lo.deck.slice(0, DECK) : ORDER.filter(k => UNITS[k].unlock <= lo.max).slice(0, DECK);
-  return {hp, hpMax:hp, coins:40 + 15 * u.schatz, income:5 + 0.6 * u.schatz, mul, mod, deck, skin:lo.skin || {}, max:lo.max,
+  return {hp, hpMax:hp, coins:40 + 15 * u.schatz, income:5 + 0.6 * u.schatz, mul, mod, deck, skin:lo.skin || {}, cs:lo.cs || '', max:lo.max,
     tdmg: u.turm > 0 ? 9 * (1 + 0.35 * u.turm) : 0, trate:1.3, tcd:1, ai:false, iq:0, pm, vis:Math.min(5, Math.floor(u.mauer / 5)), turm:u.turm};
 }
 function aiBoost(lvl) { return 0.9 * Math.pow(1.06, lvl - 1); }
@@ -356,7 +398,7 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
   for (const k in s.mul) s.mul[k] *= b;
   for (const k of ORDER) s.mod[k] = trMods(k, trRandom(undefined, spFor((lo.ul && lo.ul[k]) || 1)));
   s.hp = s.hpMax = Math.round(s.hpMax * b); s.income *= 1 + (b - 1) * 0.6; s.coins *= b; s.tdmg *= b;
-  s.pm *= b; s.ai = true; s.iq = Math.min(0.8, 0.3 + lvl * 0.03); s.max = Math.max(lo.max, 2);
+  s.pm *= b; s.ai = true; s.cs = ''; s.iq = Math.min(0.8, 0.3 + lvl * 0.03); s.max = Math.max(lo.max, 2);
   s.vis = Math.min(5, s.vis + 1);
   return s;
 }
@@ -379,7 +421,7 @@ class Battle {
     if (this.rk) {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin));
-      const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq;
+      const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq; this.S[1].cs = sv.cs || ''; E.cs = this.rk.cs || '';
       const bm = ([0.97, 0.92, 0.99, 1.1, 1.2, 1.32][this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
@@ -392,7 +434,7 @@ class Battle {
     this.enext = null; this.edelay = 3;
     this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
     this.over = 0; this.kills = 0;
-    this.oppLo = this.rk ? rankedLo(this.rk.deck, this.rk.tr, this.rk.skin) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
+    this.oppLo = this.rk ? Object.assign(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin), {cs:this.rk.cs || ''}) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
     this.lag = 0; this.hq = []; // Duell: Befehle des Gastgebers warten so lange, wie die des Gastes unterwegs sind
   }
@@ -819,4 +861,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, ctr, SP, spFor, trUsed};
+if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed};

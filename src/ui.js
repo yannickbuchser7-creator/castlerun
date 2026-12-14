@@ -384,12 +384,28 @@ function hpBar(c, u, bx, by) {
 }
 
 // ---------- Burg ----------
+// Burg-Skins: Steinfarbe, Fugen, Dächer und Verzierungen (rein optisch)
+const CLOOK_STD = {id:'', st:'#8e8798', br:'rgba(30,25,40,.45)'};
+const CLOOKS = {
+  eis:     {id:'eis', st:'#bfe3f2', br:'rgba(40,100,140,.5)', roof:'#3f8fc0', win:'#bff4ff'},
+  knochen: {id:'knochen', st:'#e6dcc0', br:'rgba(110,90,60,.55)', roof:'#4a3a2e', win:'#ffd56b'},
+  lava:    {id:'lava', st:'#3e2e2c', br:'rgba(255,120,30,.85)', roof:'#7a1a0a', win:'#ff8a2a'},
+  geist:   {id:'geist', st:'#5f8f88', br:'rgba(190,255,235,.4)', roof:'#1f4a44', win:'#9fffe0'}
+};
+let CL = CLOOK_STD;
 function bricks(c, x, y, w, h) {
-  c.strokeStyle = 'rgba(30,25,40,.45)'; c.lineWidth = 1.5;
+  c.strokeStyle = CL.br; c.lineWidth = CL.id === 'lava' ? 1.5 + Math.sin(T * 3) * 0.6 : 1.5;
   for (let yy = y + 12, row = 0; yy < y + h - 4; yy += 13, row++) {
     c.beginPath(); c.moveTo(x + 3, yy); c.lineTo(x + w - 3, yy); c.stroke();
     for (let xx = x + 6 + (row % 2) * 9; xx < x + w - 6; xx += 18) { c.beginPath(); c.moveTo(xx, yy); c.lineTo(xx, yy + 13); c.stroke(); }
   }
+}
+function icicles(c, x, y, w) {
+  for (let xx = x + 4, i = 0; xx < x + w - 4; xx += 9, i++) { poly(c, [xx, y, xx + 6, y, xx + 3, y + 7 + (i % 3) * 4]); c.fillStyle = '#e8faff'; c.fill(); }
+}
+function lavaDrip(c, x, y, t) {
+  const q = (t * 0.5) % 1; rr(c, x - 2.5, y, 5, 10 + q * 26, 2.5); c.fillStyle = '#ff7a1a'; c.fill();
+  circ(c, x, y + 12 + q * 26, 3.2); c.fillStyle = '#ffcf5a'; c.fill();
 }
 function merlons(c, x, y, w, col) {
   const n = Math.max(2, Math.round(w / 16)), mw = w / (n * 2 - 1);
@@ -404,30 +420,37 @@ function flag(c, x, y, col, t, big) {
   c.closePath(); P(c, col, 2.5);
 }
 function tower(c, x, w, top, B, roof, t, lv, flagCol) {
-  rr(c, x, top, w, B - top, 3); P(c, '#8e8798');
+  rr(c, x, top, w, B - top, 3); P(c, CL.st);
   bricks(c, x, top, w, B - top);
-  merlons(c, x - 2, top + 1, w + 4, '#8e8798');
-  poly(c, [x - 7, top - 8, x + w / 2, top - 8 - w * 0.95, x + w + 7, top - 8]); P(c, roof);
+  merlons(c, x - 2, top + 1, w + 4, CL.st);
+  poly(c, [x - 7, top - 8, x + w / 2, top - 8 - w * 0.95, x + w + 7, top - 8]); P(c, CL.roof || roof);
+  if (CL.id === 'eis') { poly(c, [x + w * 0.22, top - 8 - w * 0.95 * 0.56, x + w / 2, top - 8 - w * 0.95, x + w * 0.78, top - 8 - w * 0.95 * 0.56, x + w * 0.6, top - 8 - w * 0.95 * 0.5, x + w * 0.45, top - 8 - w * 0.95 * 0.6, x + w * 0.32, top - 8 - w * 0.95 * 0.52]); P(c, '#f4fcff', 1.5); icicles(c, x, top + 1, w); }
+  if (CL.id === 'knochen') { circ(c, x + w / 2, top + 22, 7); P(c, '#f6efdc', 1.8); circ(c, x + w / 2 - 2.5, top + 21, 1.8); c.fillStyle = OL; c.fill(); circ(c, x + w / 2 + 2.5, top + 21, 1.8); c.fill(); }
+  if (CL.id === 'lava') lavaDrip(c, x + w * 0.3, top + 1, t);
   line(c, [x + w / 2, top - 10 - w * 0.9, x + w * 0.25, top - 9], 'rgba(255,255,255,.35)', 3);
   if (lv >= 3) { circ(c, x + w / 2, top - 8 - w * 0.95, 4); P(c, '#ffcf33', 2); }
   flag(c, x + w / 2, top - 10 - w * 0.95, flagCol, t, lv >= 4);
 }
 function win(c, x, y, w, h) {
   c.beginPath(); c.moveTo(x, y + h); c.lineTo(x, y + w / 2); c.arc(x + w / 2, y + w / 2, w / 2, Math.PI, 0); c.lineTo(x + w, y + h); c.closePath(); P(c, '#3a2a22', 2.5);
-  c.beginPath(); c.moveTo(x + 3, y + h - 2); c.lineTo(x + 3, y + w / 2 + 1); c.arc(x + w / 2, y + w / 2 + 1, w / 2 - 3, Math.PI, 0); c.lineTo(x + w - 3, y + h - 2); c.closePath(); c.fillStyle = '#ffd56b'; c.fill();
+  c.beginPath(); c.moveTo(x + 3, y + h - 2); c.lineTo(x + 3, y + w / 2 + 1); c.arc(x + w / 2, y + w / 2 + 1, w / 2 - 3, Math.PI, 0); c.lineTo(x + w - 3, y + h - 2); c.closePath(); c.fillStyle = CL.win || '#ffd56b'; c.fill();
 }
 const CRACKS = [[36, -60, 44, -48, 40, -38, 48, -26], [110, -120, 104, -108, 112, -96], [70, -88, 78, -80, 74, -70, 82, -60], [20, -150, 28, -140, 24, -128], [96, -40, 90, -30, 98, -20]];
-function drawCastle(c, side, lv, ratio, t, shake, turm) {
+function drawCastle(c, side, lv, ratio, t, shake, turm, cs) {
   const tm = TEAM[side], B = GROUND + 18;
+  CL = CLOOKS[cs] || CLOOK_STD;
   c.save();
+  if (CL.id === 'geist') { c.save(); c.translate(side < 0 ? W - 66 : 66, B - 120); c.globalAlpha = 0.22 + Math.sin(t * 2) * 0.06; circ(c, 0, 0, 150); const g = c.createRadialGradient(0, 0, 10, 0, 0, 150); g.addColorStop(0, '#9fffe0'); g.addColorStop(1, 'rgba(159,255,224,0)'); c.fillStyle = g; c.fill(); c.restore(); }
   if (side < 0) { c.translate(W, 0); c.scale(-1, 1); }
   if (shake > 0) c.translate((Math.random() - 0.5) * 5, (Math.random() - 0.5) * 2);
   c.save(); c.translate(0, B);
   tower(c, 4, 52, -200, 0, tm.m, t, lv, tm.m);
   if (lv >= 1) tower(c, 50, 42, -250, 0, tm.d, t + 1, lv, tm.l);
-  rr(c, 20, -118, 92, 118, 2); P(c, '#8e8798');
+  rr(c, 20, -118, 92, 118, 2); P(c, CL.st);
   bricks(c, 20, -118, 92, 118);
-  merlons(c, 18, -117, 96, '#8e8798');
+  merlons(c, 18, -117, 96, CL.st);
+  if (CL.id === 'eis') icicles(c, 20, -117, 92);
+  if (CL.id === 'lava') { lavaDrip(c, 52, -117, t + 0.4); lavaDrip(c, 90, -117, t + 0.8); }
   win(c, 34, -96, 14, 22); win(c, 62, -96, 14, 22);
   if (lv >= 2) for (const x of [30, 70]) { poly(c, [x, -108, x + 16, -108, x + 16, -76, x + 8, -82, x, -76]); P(c, tm.m, 2.5); circ(c, x + 8, -98, 3.5); P(c, '#ffcf33', 1.8); }
   tower(c, 88, 50, -158, 0, tm.m, t + 2, lv, tm.m);
@@ -437,6 +460,12 @@ function drawCastle(c, side, lv, ratio, t, shake, turm) {
   for (let y = -46; y < 0; y += 8) line(c, [96, y, 130, y], '#2f2a26', 2.2);
   c.restore();
   win(c, 105, -120, 16, 26);
+  if (CL.id === 'knochen') { // Schädel über dem Tor, Knochen gekreuzt
+    for (const sd of [-1, 1]) { c.save(); c.translate(113, -58); c.rotate(sd * 0.7); rr(c, -20, -2.5, 40, 5, 2.5); P(c, '#f6efdc', 1.5); c.restore(); }
+    circ(c, 113, -60, 10); P(c, '#f6efdc', 2); circ(c, 109, -61, 3); c.fillStyle = OL; c.fill(); circ(c, 117, -61, 3); c.fill(); rr(c, 108, -53, 10, 5, 1.5); P(c, '#f6efdc', 1.5);
+  }
+  if (CL.id === 'lava') for (let i = 0; i < 5; i++) { const q = (t * 0.4 + i / 5) % 1; circ(c, 20 + ((i * 37) % 100) + Math.sin(q * 6 + i) * 6, -40 - q * 200, 2.5 * (1 - q) + 0.8); c.fillStyle = `rgba(255,${140 + i * 20},40,${1 - q})`; c.fill(); }
+  if (CL.id === 'geist') for (let i = 0; i < 4; i++) { const q = (t * 0.25 + i / 4) % 1, gx = 10 + ((i * 41) % 120) + Math.sin(t * 2 + i) * 10, gy = -30 - q * 230; c.globalAlpha = Math.sin(q * Math.PI) * 0.7; c.beginPath(); c.arc(gx, gy, 7, Math.PI, 0); c.lineTo(gx + 7, gy + 10); c.lineTo(gx + 3, gy + 7); c.lineTo(gx, gy + 10); c.lineTo(gx - 3, gy + 7); c.lineTo(gx - 7, gy + 10); c.closePath(); c.fillStyle = '#e8fff8'; c.fill(); c.globalAlpha = 1; }
   if (turm > 0) {
     c.save(); c.translate(26, -206);
     circ(c, 4, -6, 7); P(c, SKIN, 2); circ(c, 4, -8, 8); c.save(); c.clip(); c.fillStyle = tm.d; c.fillRect(-6, -18, 20, 8); c.restore();
@@ -450,7 +479,10 @@ function drawCastle(c, side, lv, ratio, t, shake, turm) {
     circ(c, 66 + Math.sin(k * 6 + i) * 10, B - 130 - k * 90, 8 + k * 14);
     c.fillStyle = `rgba(70,60,55,${0.45 * (1 - k)})`; c.fill();
   }
-  c.restore();
+  c.restore(); CL = CLOOK_STD;
+}
+function castlePreview(c, x, y, s, cs) { // kleine Burg, Grundlinie bei y
+  c.save(); c.translate(x - 66 * s, y); c.scale(s, s); c.translate(0, -(GROUND + 18)); drawCastle(c, 1, 2, 1, T, 0, 0, cs); c.restore();
 }
 
 // ---------- Hintergrund ----------
@@ -802,6 +834,19 @@ function button(c, x, y, w, h, label, col, fn, opt) {
   return dy;
 }
 function panel(c, x, y, w, h, col) { rr(c, x + 6, y + 8, w, h, 18); c.fillStyle = 'rgba(42,26,18,.6)'; c.fill(); rr(c, x, y, w, h, 18); P(c, col || '#d9c294', 4); }
+// Saison-Titel mit Rahmen in Liga-Farbe; gibt die Breite zurück
+function titleTag(c, x, y, t, sz, align) {
+  const n = titleName(t); if (!n) return 0;
+  const li = titleLi(t), col = LEAGUES[li].c; sz = sz || 14;
+  c.font = sz + 'px ' + FONT; const w = c.measureText(n).width + sz * 1.6, h = sz * 1.7;
+  const x0 = align === 'center' ? x - w / 2 : align === 'right' ? x - w : x;
+  rr(c, x0, y - h / 2, w, h, h / 2); c.fillStyle = '#2a1a12'; c.fill();
+  c.lineWidth = li >= 4 ? 3 : 2; c.strokeStyle = col; c.stroke();
+  if (li >= 5) { c.save(); rr(c, x0, y - h / 2, w, h, h / 2); c.clip(); const q = ((T * 0.5) % 1) * (w + 40) - 20; c.globalAlpha = 0.35; poly(c, [x0 + q - 8, y - h, x0 + q + 4, y - h, x0 + q - 8, y + h, x0 + q - 20, y + h]); c.fillStyle = '#fff'; c.fill(); c.restore(); }
+  if (li >= 3) { crown(c, x0 + 2, y - h / 2 + 1, sz / 22); }
+  txt(c, n, x0 + w / 2, y + 1, sz, col, 'center', '#000');
+  return w;
+}
 function kronenBadge(c, x, y) {
   rr(c, x, y, 150, 40, 20); P(c, '#5a3a22', 3);
   crown(c, x + 24, y + 21, 1.1); txt(c, String(save.kronen), x + 46, y + 22, 26, '#ffe14d', 'left');
@@ -824,8 +869,8 @@ function startLevel(L) {
 
 function drawBattleField(c, b) {
   drawSky(c, T);
-  drawCastle(c, 1, b.S[1].vis, b.pc / b.pcMax, T, b.pshake, b.S[1].turm);
-  drawCastle(c, -1, b.S[-1].vis, b.ec / b.ecMax, T + 0.5, b.eshake, b.S[-1].turm);
+  drawCastle(c, 1, b.S[1].vis, b.pc / b.pcMax, T, b.pshake, b.S[1].turm, b.S[1].cs);
+  drawCastle(c, -1, b.S[-1].vis, b.ec / b.ecMax, T + 0.5, b.eshake, b.S[-1].turm, b.S[-1].cs);
   const list = b.units.slice().sort((a, b2) => a.y - b2.y);
   for (const u of list) drawUnit(c, u, u.x, GROUND + u.y, 1);
   for (const u of list) hpBar(c, u, u.x, GROUND + u.y);
@@ -1126,8 +1171,8 @@ function resolveNames(peers) {
   NET.user.profiles(ids).then(ps => { for (const id of ids) NET.names[id] = (ps && ps[id] && ps[id].name) || 'Spieler'; }).catch(() => {});
 }
 function peerName(p) { return (p && p.by && NET.names[p.by]) || 'Spieler'; }
-const V2KEYS = ['deck', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen'];
-function v2Score(o) { if (!o) return -1; let n = (o.gold || 0) + ((o.rk && (o.rk.w + o.rk.l)) || 0) * 50 + ((o.chests && o.chests.length) || 0) * 40; for (const k in (o.sk || {})) n += (o.sk[k] || []).length * 60; return n; }
+const V2KEYS = ['deck', 'tr', 'skin', 'sk', 'gold', 'chests', 'rk', 'seen', 'pity', 'csk', 'cs', 'tis', 'ti'];
+function v2Score(o) { if (!o) return -1; let n = (o.gold || 0) + ((o.rk && (o.rk.w + o.rk.l)) || 0) * 50 + ((o.chests && o.chests.length) || 0) * 40 + ((o.csk && o.csk.length) || 0) * 400 + ((o.tis && o.tis.length) || 0) * 300; for (const k in (o.sk || {})) n += (o.sk[k] || []).length * 60; return n; }
 async function cloudLoad() {
   const key = KEY + '_' + NET.uid, local2 = loadSave(key), local = local2 || loadSave(KEY_V1 + '_' + NET.uid);
   let snap;
@@ -1274,8 +1319,8 @@ class NetView {
     this.dm = oppLo && oppLo.dm ? 1 : 0; // Modus wählt der Gastgeber
     const a = sideFrom(duelLo(myLo, this.dm)), b = sideFrom(duelLo(oppLo, this.dm));
     this.S = {};
-    this.S[1] = {vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
-    this.S[-1] = {vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
+    this.S[1] = {cs:a.cs, vis:a.vis, turm:a.turm, max:a.max, coins:0, cool:{}, sk:{}, abil:0, hp:a.hp, hpMax:a.hpMax, shake:0, deck:a.deck, mod:a.mod};
+    this.S[-1] = {cs:b.cs, vis:b.vis, turm:b.turm, hp:b.hp, hpMax:b.hpMax, shake:0};
     ORDER.forEach(k => { this.S[1].cool[k] = 0; this.S[1].sk[k] = 0; });
     this.oppLo = duelLo(oppLo, this.dm);
     this.abilMax = 28; this.over = 0; this.n = 0; this.cap = 28; this.lastRn = 0; this.rawCoins = 0;
@@ -1751,6 +1796,7 @@ function topPush() {
   if (!FB || !NET.uid || !ACC.user || !save.rk) return;
   const rk = save.rk, s = rk.season || seasonOf(Date.now());
   fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?updateMask.fieldPaths=rp&updateMask.fieldPaths=rs&updateMask.fieldPaths=rw&currentDocument.exists=true', toF({rp:rk.rp, rs:s, rw:rk.w})).catch(() => {});
+  fsReq('PATCH', FSB() + 'names/' + lc(ACC.user) + '?updateMask.fieldPaths=ti&currentDocument.exists=true', toF({ti:save.ti || ''})).catch(() => {}); // Titel separat, falls die Regel das Feld nicht erlaubt
 }
 async function topLoad() {
   TOP.st = 'laden'; TOP.list = []; TOP.me = 0;
@@ -1760,7 +1806,7 @@ async function topLoad() {
     const s = seasonOf(Date.now()), all = [];
     for (const x of (r || [])) if (x && x.document) { const o = fromF(x.document); if (o.rs === s && o.user && !cfgHidden(o.user)) all.push(o); }
     const mine = all.find(o => o.uid === NET.uid);
-    if (mine) mine.rp = save.rk.rp; else if (save.rk.season === s) all.push({user:ACC.user, uid:NET.uid, rp:save.rk.rp, rw:save.rk.w});
+    if (mine) { mine.rp = save.rk.rp; mine.ti = save.ti; } else if (save.rk.season === s) all.push({user:ACC.user, uid:NET.uid, rp:save.rk.rp, rw:save.rk.w, ti:save.ti});
     all.sort((a, b) => b.rp - a.rp || (b.rw || 0) - (a.rw || 0));
     TOP.list = all; TOP.me = all.findIndex(o => o.uid === NET.uid) + 1; TOP.st = 'ok'; TOP.at = Date.now();
   } catch (e) { TOP.st = 'fehler'; }
@@ -1791,6 +1837,7 @@ function sceneTop(c, dt) {
       if (i < 3) { circ(c, W / 2 - 290, y, 12); P(c, ['#e0b020', '#b9c4cf', '#b0762a'][i], 2); }
       txt(c, String(i + 1), W / 2 - 290, y + 1, 17, i < 3 ? '#fff' : '#5a3a22', 'center', i < 3 ? OL : '#d9c294');
       txt(c, shortName(o.user) + (me ? ' (du)' : ''), W / 2 - 240, y + 1, 19, me ? '#8f2114' : '#5a3a22', 'left', '#d9c294');
+      if (titleOk(o.ti)) { const tx = W / 2 - 230 + c.measureText(shortName(o.user) + (me ? ' (du)' : '')).width; if (tx < W / 2 - 50) titleTag(c, tx, y + 1, o.ti, 12, 'left'); }
       leagueEmblem(c, W / 2 + 70, y + 1, li, 0.17);
       txt(c, LEAGUES[li].n, W / 2 + 88, y + 1, 17, LEAGUES[li].c, 'left', '#3a2a22');
       txt(c, String(o.rp), W / 2 + 270, y + 1, 19, '#5a3a22', 'right', '#d9c294');
@@ -2157,7 +2204,7 @@ function startRanked(bot) {
 }
 function sceneRanked(c, dt) {
   const sc = seasonCheck(save, Date.now()); if (sc !== null || !save.rk.season) store();
-  if (sc) rkMsg = {s:'Neue Saison! Belohnung: ' + sc.gold + ' Gold und ' + sc.chests + (sc.chests > 1 ? ' Truhen.' : ' Truhe.'), t:6};
+  if (sc) rkMsg = {s:'Neue Saison! ' + sc.gold + ' Gold, ' + sc.chests + (sc.chests > 1 ? ' Truhen' : ' Truhe') + ' und Titel «' + titleName(sc.ti) + '»', t:7};
   drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.5)'; FULL(c);
   txt(c, 'Rangliste', W / 2, 32, 44, '#ffe14d');
   goldBadge(c, W - 166, 8);
@@ -2173,7 +2220,7 @@ function sceneRanked(c, dt) {
   small(c, 'Bestwert: ' + rk.best + ' Punkte · Saison-Bestwert: ' + (rk.sbest || 0), 245, 364, '#8a6a4a', 'center', 13);
   const now = Date.now(), days = Math.max(0, Math.ceil((seasonEnds(now) - now) / 864e5));
   small(c, 'Saison ' + seasonOf(now) + ' · endet in ' + days + (days === 1 ? ' Tag' : ' Tagen'), 245, 396, '#7a2fb0', 'center', 16);
-  wrapText(c, 'Am Saisonende gibt es Gold und Truhen je nach bester Liga, danach werden die Punkte halbiert.', 245, 420, 380, 14, '#8a6a4a', 12, 'center');
+  wrapText(c, 'Am Saisonende gibt es Gold, Truhen und einen Titel je nach bester Liga, danach werden die Punkte halbiert.', 245, 420, 380, 14, '#8a6a4a', 12, 'center');
   panel(c, 490, 62, 440, 392);
   txt(c, 'Dein Ranglisten-Deck', 710, 86, 22, '#5a3a22', 'center', '#d9c294');
   rankedDeck(save).forEach((k, i) => {
@@ -2183,17 +2230,20 @@ function sceneRanked(c, dt) {
     drawUnit(c, {k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:save.skin[k]}, x + 48 - (k === 'drache' ? 6 : 0), y + 64, big ? 0.46 : 0.64);
     c.restore();
   });
-  button(c, 506, 270, 408, 40, 'Deck, Skillbäume und Skins', '#b8862b', () => go('krieger'), {size:20});
+  button(c, 506, 270, 200, 40, 'Deck und Skins', '#b8862b', () => go('krieger'), {size:19});
+  button(c, 714, 270, 200, 40, 'Burg und Titel', '#7a2fb0', () => go('pracht'), {size:19});
+  if (save.ti) titleTag(c, 44, 82, save.ti, 14, 'left');
   chestIcon(c, 560, 350, 0.42, li, 0, 0);
   txt(c, 'Truhen: ' + save.chests.length, 610, 338, 24, '#5a3a22', 'left', '#d9c294');
-  small(c, 'Jeder Sieg = 1 Truhe mit Gold und Zufalls-Skin', 610, 362, '#8a6a4a', 'left', 12);
+  small(c, 'Jeder Sieg = 1 Truhe: Gold, Kronen, Skin', 610, 356, '#8a6a4a', 'left', 12);
+  small(c, pityLeft(save) === 1 ? 'Nächste Truhe garantiert Episch!' : 'Garantie: spätestens in ' + pityLeft(save) + ' Truhen Episch', 610, 372, '#7a2fb0', 'left', 12);
   button(c, 506, 384, 200, 44, save.chests.length ? 'Truhe öffnen' : 'Keine Truhe', '#3f8a30', () => openChestScene('ranked'), {size:20, off:!save.chests.length});
   button(c, 716, 384, 198, 44, '', '#2f7de1', () => { save.gold -= CHEST_PRICE; addChest(save, li); store(); sfx('buy'); }, {off:save.gold < CHEST_PRICE});
   coin(c, 760, 406, 10); txt(c, 'Kaufen ' + CHEST_PRICE, 776, 407, 20, '#fff', 'left');
   small(c, 'Gleiche Grundwerte (Stufe 10) und Burg, aber deine Skillbäume zählen: Leveln lohnt sich. Gegner sind Bots, die mit deiner Liga stärker werden.', W / 2, 466, '#e6d3a8', 'center', 12);
   button(c, W / 2 - 150, 478, 300, 56, 'Kampf suchen', '#c0392b', startSearch, {size:30});
   button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
-  if (rkMsg && (rkMsg.t -= dt) > 0) { panel(c, W / 2 - 300, 200, 600, 54, '#e6d3a8'); txt(c, rkMsg.s, W / 2, 228, 20, '#7a2fb0'); }
+  if (rkMsg && (rkMsg.t -= dt) > 0) { panel(c, W / 2 - 340, 200, 680, 54, '#e6d3a8'); txt(c, rkMsg.s, W / 2, 228, 19, '#7a2fb0'); }
 }
 function sceneSearch(c, dt) {
   drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.55)'; FULL(c);
@@ -2248,7 +2298,9 @@ function sceneChest(c, dt) {
     txt(c, CHEST[tier], W / 2, 64, 46, CHEST_COL[tier]);
     chestIcon(c, W / 2, 290 + Math.sin(T * 2) * 4, 1.5, tier, 0, Math.sin(T * 9) > 0.93 ? 4 : 0);
     txt(c, 'Tippen zum Öffnen', W / 2, 430, 30, '#fff');
-    small(c, 'Chancen: ' + chestOdds(tier).map((p, i) => RAR[i] + ' ' + (Math.round(p * 1000) / 10) + ' %').join(' · '), W / 2, 470, '#e6d3a8', 'center', 13);
+    small(c, 'Chancen: ' + chestOdds(tier).map((p, i) => RAR[i] + ' ' + (Math.round(p * 1000) / 10) + ' %').join(' · '), W / 2, 466, '#e6d3a8', 'center', 13);
+    small(c, 'Inhalt: Gold, ' + CHEST_KR[tier] + ' Kronen und ' + (tier >= 4 ? 'ein Krieger-Skin oder Burg-Skin' : 'ein Krieger-Skin'), W / 2, 486, '#e6d3a8', 'center', 13);
+    small(c, pityLeft(save) === 1 ? 'Diese Truhe ist garantiert mindestens Episch!' : 'Garantie: spätestens in ' + pityLeft(save) + ' Truhen mindestens Episch', W / 2, 506, pityLeft(save) === 1 ? '#ffb02e' : '#b9a6d0', 'center', 13);
     btns.push({x:-EX, y:-EY, w:W + 2 * EX, h:H + 2 * EY, fn:() => { CH.ph = 1; CH.t = 0; sfx('chest'); }});
     button(c, 20, 478, 150, 50, 'Später', '#8a6a4a', () => go(chestBack), {size:22});
   } else if (CH.ph === 1) {
@@ -2257,25 +2309,74 @@ function sceneChest(c, dt) {
     if (CH.t > 0.95) {
       CH.ph = 2; CH.t = 0; save.chests.shift(); CH.r = openChest(save, tier); store(); sfx('chestopen');
       if (CH.r.rar >= 2 && !CH.r.dup) setTimeout(() => sfx('chestrare'), 260);
+      if (CH.r.kr) setTimeout(() => sfx('buy'), 520);
     }
   } else {
-    const r = CH.r, sk = SKIN_BY[r.skin], col = RAR_COL[r.rar], q = Math.min(1, CH.t / 0.5), big = r.k === 'ritter' || r.k === 'drache' || r.k === 'katapult';
+    const r = CH.r, col = RAR_COL[r.rar], q = Math.min(1, CH.t / 0.5), big = r.k === 'ritter' || r.k === 'drache' || r.k === 'katapult';
     c.save(); c.translate(W / 2, 300); c.rotate(T * 0.25);
     for (let i = 0; i < 14; i++) { c.rotate(TAU / 14); c.globalAlpha = (0.16 + r.rar * 0.05) * q; poly(c, [0, 0, -34, -520, 34, -520]); c.fillStyle = col; c.fill(); }
     c.restore(); c.globalAlpha = 1;
     chestIcon(c, W / 2, 392, 1.05, tier, Math.min(1, CH.t / 0.25), 0);
-    const uy = lerp(380, 300, Math.min(1, CH.t / 0.6)), us = (big ? 1.25 : 1.75) * (0.4 + 0.6 * Math.min(1, CH.t / 0.6));
-    drawUnit(c, {k:r.k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:r.skin}, W / 2 - (r.k === 'drache' ? 10 : 0), uy, us);
-    txt(c, RAR[r.rar] + '!', W / 2, 56, 44, col);
-    txt(c, (r.dup ? 'Doppelt: ' : 'Neuer Skin: ') + sk.n + ' für ' + UNITS[r.k].name, W / 2, 98, 28, '#fff');
-    coin(c, W / 2 - 70, 136, 12); txt(c, '+' + r.gold + ' Gold' + (r.dup ? ' (inkl. ' + DUP_GOLD[r.rar] + ' für Doppelte)' : ''), W / 2 - 50, 137, 22, '#ffe14d', 'left');
+    const grow = 0.4 + 0.6 * Math.min(1, CH.t / 0.6);
+    if (r.cs) castlePreview(c, W / 2, lerp(440, 400, Math.min(1, CH.t / 0.6)), 0.82 * grow, r.cs);
+    else drawUnit(c, {k:r.k, side:1, x:0, y:0, anim:T, walk:false, atk:0, hit:0, hp:1, max:1, icon:1, skin:r.skin}, W / 2 - (r.k === 'drache' ? 10 : 0), lerp(380, 300, Math.min(1, CH.t / 0.6)), (big ? 1.25 : 1.75) * grow);
+    txt(c, RAR[r.rar] + '!' + (r.pity ? ' (Garantie)' : ''), W / 2, 56, 44, col);
+    txt(c, r.cs ? 'Neuer Burg-Skin: ' + CASTLE_BY[r.cs].n : (r.dup ? 'Doppelt: ' : 'Neuer Skin: ') + SKIN_BY[r.skin].n + ' für ' + UNITS[r.k].name, W / 2, 98, 28, '#fff');
+    const gs = '+' + r.gold + ' Gold' + (r.dup ? ' (inkl. ' + DUP_GOLD[r.rar] + ' für Doppelte)' : '');
+    c.font = '22px ' + FONT; const gw = c.measureText(gs).width, x0 = W / 2 - (gw + 150) / 2;
+    coin(c, x0 + 12, 136, 12); txt(c, gs, x0 + 30, 137, 22, '#ffe14d', 'left');
+    crown(c, x0 + gw + 52, 136, 1); txt(c, '+' + r.kr + ' Kronen', x0 + gw + 70, 137, 22, '#ffe14d', 'left');
     if (CH.t > 0.6) {
-      if (!r.dup && save.skin[r.k] !== r.skin) button(c, W / 2 - 340, 466, 210, 58, 'Ausrüsten', '#b8862b', () => { save.skin[r.k] = r.skin; store(); sfx('buy'); }, {size:24});
+      if (r.cs) { if (save.cs !== r.cs) button(c, W / 2 - 340, 466, 210, 58, 'Ausrüsten', '#b8862b', () => { save.cs = r.cs; store(); sfx('buy'); }, {size:24}); else txt(c, 'Ausgerüstet!', W / 2 - 235, 495, 24, '#5fe06b'); }
+      else if (!r.dup && save.skin[r.k] !== r.skin) button(c, W / 2 - 340, 466, 210, 58, 'Ausrüsten', '#b8862b', () => { save.skin[r.k] = r.skin; store(); sfx('buy'); }, {size:24});
       else if (!r.dup) txt(c, 'Ausgerüstet!', W / 2 - 235, 495, 24, '#5fe06b');
       if (save.chests.length) button(c, W / 2 - 105, 466, 210, 58, 'Nächste (' + save.chests.length + ')', '#3f8a30', () => openChestScene(chestBack), {size:24});
       button(c, W / 2 + 130, 466, 210, 58, 'Fertig', '#8a6a4a', () => go(chestBack), {size:24});
     }
   }
+}
+
+// ----- Burg und Titel (rein optisch) -----
+function scenePracht(c, dt) {
+  drawSky(c, T); c.fillStyle = 'rgba(20,12,6,.55)'; FULL(c);
+  txt(c, 'Burg und Titel', W / 2, 32, 44, '#ffe14d');
+  kronenBadge(c, W - 166, 8);
+  panel(c, 20, 62, 560, 404);
+  txt(c, 'Burg-Skins', 300, 86, 24, '#5a3a22', 'center', '#d9c294');
+  const list = [{id:'', n:'Steinburg', r:0}].concat(CASTLES);
+  list.forEach((o, i) => {
+    const x = 34 + i * 108, y = 106, w = 100, h = 196, own = !o.id || save.csk.includes(o.id), on = (save.cs || '') === o.id;
+    rr(c, x, y, w, h, 12); P(c, on ? '#cfe8b0' : '#e6d3a8', on ? 4 : 2.5);
+    c.save(); rr(c, x + 2, y + 2, w - 4, h - 4, 10); c.clip(); castlePreview(c, x + w / 2, y + 150, 0.44, o.id); c.restore();
+    if (!own) { rr(c, x, y, w, h, 12); c.fillStyle = 'rgba(30,20,12,.6)'; c.fill(); txt(c, '?', x + w / 2, y + 80, 44, '#e6d3a8'); }
+    txt(c, o.n, x + w / 2, y + 168, o.n.length > 10 ? 14 : 16, own ? '#5a3a22' : '#e6d3a8', 'center', own ? '#e6d3a8' : OL);
+    small(c, on ? 'Aktiv' : own ? 'Tippen' : RAR[o.r], x + w / 2, y + 186, on ? '#3f8a30' : own ? '#8a6a4a' : RAR_COL[o.r], 'center', 12);
+    if (own && !on) btns.push({x, y, w, h, fn:() => { save.cs = o.id; store(); sfx('buy'); }});
+  });
+  wrapText(c, 'Burg-Skins gibt es nur in Diamanttruhen (10 %) und Legendentruhen (18 %). Sie sind rein optisch und auch im Duell und in der Rangliste zu sehen.', 300, 322, 520, 17, '#5a3a22', 14, 'center');
+  const pl = pityLeft(save), pr = (PITY - pl) / (PITY - 1);
+  txt(c, 'Garantie', 300, 370, 20, '#7a2fb0', 'center', '#d9c294');
+  rr(c, 90, 386, 420, 18, 9); P(c, '#3a2a22', 2); rr(c, 92, 388, 416 * Math.max(0.03, Math.min(1, pr)), 14, 7); c.fillStyle = '#b45ee0'; c.fill();
+  small(c, pl === 1 ? 'Die nächste Truhe ist garantiert mindestens Episch!' : 'Spätestens in ' + pl + ' Truhen gibt es mindestens Episch.', 300, 420, '#5a3a22', 'center', 14);
+  small(c, 'Kronen je Truhe: ' + CHEST.map((n, i) => n.replace('truhe', '') + ' ' + CHEST_KR[i]).join(' · '), 300, 444, '#8a6a4a', 'center', 12);
+  panel(c, 600, 62, 340, 404);
+  txt(c, 'Titel', 770, 86, 24, '#5a3a22', 'center', '#d9c294');
+  const tis = (save.tis || []).slice().sort((a, b) => titleLi(b) - titleLi(a) || +b.split('-')[1] - +a.split('-')[1]);
+  if (!tis.length) {
+    const now = Date.now(), days = Math.max(0, Math.ceil((seasonEnds(now) - now) / 864e5));
+    wrapText(c, 'Noch keine Titel. Am Saisonende bekommst du einen Titel für deine beste Liga, zum Beispiel «Legende S' + seasonOf(now) + '». Er erscheint neben deinem Namen in der Bestenliste und im Duell.', 770, 150, 300, 20, '#5a3a22', 15, 'center');
+    titleTag(c, 770, 300, '5-' + seasonOf(now), 16, 'center');
+    small(c, 'Saison ' + seasonOf(now) + ' endet in ' + days + (days === 1 ? ' Tag' : ' Tagen'), 770, 340, '#7a2fb0', 'center', 14);
+  } else {
+    [''].concat(tis).slice(0, 10).forEach((t, i) => {
+      const y = 118 + i * 34, on = (save.ti || '') === t;
+      rr(c, 616, y - 14, 308, 28, 8); c.fillStyle = on ? 'rgba(95,224,107,.45)' : 'rgba(255,255,255,.25)'; c.fill();
+      if (t) titleTag(c, 630, y, t, 15, 'left'); else small(c, 'Kein Titel', 640, y, '#5a3a22', 'left', 15);
+      small(c, on ? 'Aktiv' : 'Tragen', 910, y, on ? '#3f8a30' : '#8a6a4a', 'right', 13);
+      if (!on) btns.push({x:616, y:y - 14, w:308, h:28, fn:() => { save.ti = t; store(); sfx('click'); topPush(); }});
+    });
+  }
+  button(c, 20, 478, 150, 52, 'Zurück', '#8a6a4a', () => go('ranked'), {size:24});
 }
 
 // ----- Gegner ansehen (Duell und Rangliste) -----
@@ -2286,6 +2387,7 @@ function drawOpp(c, b) {
   c.fillStyle = 'rgba(20,12,6,.7)'; FULL(c);
   panel(c, 20, 14, 920, 512);
   txt(c, shortName(name), 44, 44, 32, '#c0392b', 'left', '#d9c294');
+  if (lo.ti) { c.font = '32px ' + FONT; titleTag(c, 56 + c.measureText(shortName(name)).width, 44, lo.ti, 14, 'left'); }
   small(c, rk ? LEAGUES[b.rk.li].n + '-Liga · ' + b.rk.rp + ' Punkte · Bot · Werte wie Stufe 10' : 'Feldzug-Level ' + lo.max + ' · Mauern ' + lo.up.mauer + ' · Schatzkammer ' + lo.up.schatz + ' · Kaserne ' + lo.up.kaserne + ' · Bogenturm ' + lo.up.turm, 44, 72, '#5a3a22', 'left', 14);
   button(c, 776, 26, 150, 44, 'Schliessen', '#3f8a30', closeOpp, {size:22});
   lo.deck.slice(0, DECK).forEach((k, i) => {
@@ -2332,6 +2434,7 @@ function frame(now) {
   else if (scene === 'admin') sceneAdmin(ctx, dt);
   else if (scene === 'search') sceneSearch(ctx, dt);
   else if (scene === 'chest') sceneChest(ctx, dt);
+  else if (scene === 'pracht') scenePracht(ctx, dt);
   else sceneTitle(ctx, dt);
   if (showSet) drawSettings(ctx);
   requestAnimationFrame(frame);
