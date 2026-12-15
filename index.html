@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_VER="7f3e3a08e25b";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="1386ea18ad51";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -2484,6 +2484,7 @@ function sceneTitle(c, dt) {
   const ev = cfgEvent();
   if (!(toast2 && toast2.t > 0) && (CFG.msg || ev)) { panel(c, W / 2 - 330, 410, 660, 46, '#ffe9a8'); small(c, CFG.msg ? (CFG.msg + (ev ? ' · ' + ev : '')) : ev, W / 2, 433, '#8f2114', 'center', 15); }
   txt(c, 'Level ' + save.max + ' / ' + MAXLV + ' · ' + LEAGUES[league(save.rk.rp)].n + '-Liga', W / 2, 486, 22, '#fff');
+  menuChest(c);
   if (FB) button(c, 66, 14, 160, 40, NET.uid ? 'Mein Konto' : 'Anmelden', NET.uid ? '#3f8a30' : '#c0392b', accMenu, {size:20});
   small(c, FB && NET.uid ? 'Angemeldet als ' + shortName(ACC.user) + (p2pName() !== ACC.user ? ' (Spielername ' + shortName(p2pName()) + ')' : '') + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : NET.cloud === 'fehler' ? ' · Konto nicht erreichbar' : ' · Konto wird geladen …') : NET.p2p ? 'Spieler: ' + p2pName() + ' · Ohne Konto: Spielstand nur auf diesem Gerät' : NET.uid ? 'Angemeldet als ' + shortName(NET.me) + (NET.cloud === 'ok' ? ' · Fortschritt im Konto gespeichert' : ' · Konto wird geladen …') : 'Nicht angemeldet · Fortschritt nur auf diesem Gerät', W / 2, 514);
 }
@@ -3917,6 +3918,20 @@ function chestBar(c, x, y, w, v, li, glow) {
   if (q > 0) { rr(c, x + 2, y + 2, Math.max(12, (w - 4) * q), 12, 6); c.fillStyle = glow ? '#ffe14d' : CHEST_COL[li] || '#f2c230'; c.fill(); }
   for (let i = 1; i < 3; i++) line(c, [x + w * i * CB_WIN / CB_FULL, y + 3, x + w * i * CB_WIN / CB_FULL, y + 13], 'rgba(58,42,34,.35)', 1.5);
   txt(c, Math.round(v) + ' / ' + CB_FULL, x + w / 2, y + 9, 12, '#fff', 'center', '#2a1a12');
+}
+// Hauptmenü unten rechts: kompakter Truhen-Balken, bereite Truhe direkt öffnen
+function menuChest(c) {
+  const li = league(save.rk.rp), n = save.chests.length, x = W - 200, y = 460, w = 190, h = 74, cb = save.cb || 0;
+  rr(c, x, y, w, h, 14); c.fillStyle = 'rgba(42,26,18,.78)'; c.fill(); c.strokeStyle = n ? '#ffe14d' : '#b8862b'; c.lineWidth = n ? 3 : 2; c.stroke();
+  chestIcon(c, x + 30, y + 30, 0.26, n ? save.chests[0] : li, 0, n && Math.sin(T * 9) > 0.9 ? 2 : 0);
+  if (n) { circ(c, x + 46, y + 14, 11); P(c, '#e0442f', 2); txt(c, String(n), x + 46, y + 15, 13, '#fff'); }
+  small(c, 'Truhen-Balken', x + 62, y + 12, '#e6d3a8', 'left', 13);
+  chestBar(c, x + 62, y + 22, w - 72, cb, li);
+  if (n) button(c, x + 10, y + 42, w - 20, 26, n > 1 ? 'Truhe öffnen (' + n + ')' : 'Truhe öffnen', '#3f8a30', () => openChestScene('title'), {size:17, id:'menu_chest'});
+  else {
+    small(c, 'Noch ' + Math.ceil((CB_FULL - cb) / CB_WIN) + ' Sieg' + (CB_FULL - cb > CB_WIN ? 'e' : '') + ' bis ' + CHEST[li], x + w / 2, y + 56, '#e6d3a8', 'center', 12);
+    btns.push({x, y, w, h, fn:() => go('ranked')});
+  }
 }
 function sceneRanked(c, dt) {
   const sc = seasonCheck(save, Date.now()); if (sc !== null || !save.rk.season) store();
