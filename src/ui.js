@@ -1311,7 +1311,7 @@ function sceneBattle(c, dt) {
       rr(c, W / 2 - 78, 48, 228, 40, 20); P(c, '#5a3a22', 3); crown(c, W / 2 - 56, 68, 1); txt(c, String(b.bonusKr()), W / 2 - 38, 69, 24, '#ffe14d', 'left');
       const left = Math.max(0, Math.ceil(BONUS_T - b.t)); txt(c, left + ' s', W / 2 + 128, 69, 22, left <= 10 ? '#ff8a70' : '#fff', 'right');
       rr(c, W / 2 + 14, 62, 60, 12, 6); c.fillStyle = '#3a2a22'; c.fill(); rr(c, W / 2 + 14, 62, 60 * Math.min(1, b.t / BONUS_T), 12, 6); c.fillStyle = '#ffcf33'; c.fill();
-    } else if (b.rk) { speed = 1; button(c, W / 2 - 96, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); button(c, W / 2 - 22, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; paused = true; }, {size:22}); }
+    } else if (b.rk) { button(c, W / 2 - 130, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); button(c, W / 2 - 58, 48, 64, 40, 'x' + speed, speed > 1 ? '#e08a2f' : '#8a6a4a', () => { speed = speed > 1 ? 1 : 2; }, {size:24}); button(c, W / 2 + 14, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; paused = true; }, {size:22}); }
     else {
     button(c, W / 2 - 74, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24});
     button(c, W / 2 + 10, 48, 64, 40, 'x' + speed, speed > 1 ? '#e08a2f' : '#8a6a4a', () => { speed = speed > 1 ? 1 : 2; }, {size:24});
