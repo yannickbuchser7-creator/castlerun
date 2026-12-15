@@ -439,6 +439,7 @@ function sideAI(lo, lvl) { // KI-Gegner: deine eigene Stärke plus Aufschlag, de
 }
 // Rangliste: Einkommen der Bots je Liga (14.12., yanko: schwerer; vorher 0.97/0.92/0.99/1.1/1.2/1.32), dazu Admin-Regler rk
 const RK_HARD = [1, 1, 1, 1, 1.04, 1.1, 1.16, 1.22, 1.27, 1.32];
+const RK_ALL = 1.2; // 14.12., yanko: ganze Rangliste nochmals 20 % schwerer (Bot-Einkommen in allen Ligen)
 const FZ_HARD = 1.3; // Grundschwierigkeit Feldzug (14.12., yanko: Feldzug schwerer)
 const FZ_LATE = 0.025; // je Level ab 80 zusätzlich (yanko: ab 80 wirklich schwerer)
 function fzMul(L) { // Feldzug-Härte: Grundwert × Admin-Regler, wächst von Level 3 bis 20 langsam ein (Einstieg bleibt leicht)
@@ -476,7 +477,7 @@ class Battle {
       this.S[1] = sideFrom(rankedLo(rankedDeck(sv), sv.tr, sv.skin, sv.ul));
       this.S[-1] = sideFrom(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin, this.rk.ul));
       const E = this.S[-1]; E.ai = true; E.iq = this.rk.iq; this.S[1].cs = sv.cs || ''; E.cs = this.rk.cs || '';
-      const bm = (RK_HARD[this.rk.li] || 1) * cfgF('rk'); E.income *= bm; E.coins *= bm;
+      const bm = (RK_HARD[this.rk.li] || 1) * RK_ALL * cfgF('rk'); E.income *= bm; E.coins *= bm;
     } else {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
