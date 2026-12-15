@@ -1168,6 +1168,13 @@ function startLevel(L) {
   if (L % 10 === 0) toast = {s:'Boss-Level! Der Schwarze Ritter kommt.', t:4};
   startSig(B);
 }
+// Bonusrunde «Schatzjagd»: nach 3 echten Niederlagen am gleichen Level (save.bon = Level)
+function startBonus(L) {
+  if (!save.bon) return;
+  B = new Battle(L || save.bon, save, {bonus:true}); B.sfx = sfx; res = null; endTimer = 0; paused = false; speed = 1; scene = 'battle';
+  toast = {s:'Schatzjagd! Tippe auf die Goldsäcke und besiege die Räuber.', t:5};
+  startSig(B);
+}
 // Startsignal: 2 s Countdown mit Fanfare. Solange er läuft, steht der Kampf (keine Münzen, keine KI, kein Einsetzen).
 // Im Tutorial (erster Feldzug-Kampf) fällt er weg, damit die Führung nicht gestört wird.
 function startSig(b) {
@@ -1191,7 +1198,7 @@ function drawStartSig(c, b, dt) {
   for (const sx of [-1, 1]) { poly(c, [cx + sx * 128, y0 - 9, cx + sx * 146, y0, cx + sx * 128, y0 + 9]); P(c, '#c9a227', 2.5); }
   // Tuch: dunkles Blutrot mit Schwalbenschwanz und Goldborte
   const bot = y0 + 258;
-  poly(c, [cx - 104, y0 + 4, cx + 104, y0 + 4, cx + 104 + wv(0), bot, cx + wv(1), bot - 44, cx - 104 + wv(2), bot]); P(c, '#5e1414', 4);
+  poly(c, [cx - 104, y0 + 4, cx + 104, y0 + 4, cx + 104 + wv(0), bot, cx + wv(1), bot - 44, cx - 104 + wv(2), bot]); P(c, b.bonus ? '#6e4a08' : '#5e1414', 4);
   poly(c, [cx - 92, y0 + 14, cx + 92, y0 + 14, cx + 92 + wv(0), bot - 20, cx + wv(1), bot - 60, cx - 92 + wv(2), bot - 20]);
   c.strokeStyle = '#c9a227'; c.lineWidth = 3; c.stroke();
   for (const sx of [-52, 0, 52]) line(c, [cx + sx, y0 + 18, cx + sx + wv(sx) * 0.6, bot - 40], 'rgba(0,0,0,.22)', 10);
@@ -1214,25 +1221,52 @@ function drawStartSig(c, b, dt) {
   if (b.cd > 0) {
     const n = Math.ceil(b.cd), ph = n - b.cd, pop = 1 + 0.7 * Math.max(0, 1 - ph / 0.2); // jede Sekunde springt die Zahl auf
     c.save(); c.translate(cx, shY + 66); c.scale(pop, pop); txt(c, String(n), 0, 0, 104, '#ffe14d', 'center', '#2a0a0a'); c.restore();
-    txt(c, b.pvp ? 'Macht euch bereit!' : 'Haltet euch bereit!', cx, bot + 34, 30, '#e6d3a8', 'center', '#1a0d08');
+    txt(c, b.bonus ? 'Bonusrunde: Schatzjagd!' : b.pvp ? 'Macht euch bereit!' : 'Haltet euch bereit!', cx, bot + 34, 30, b.bonus ? '#ffe14d' : '#e6d3a8', 'center', '#1a0d08');
   } else {
     const pop = 1 + 0.5 * Math.max(0, 1 - b.go / 0.18);
     c.save(); c.translate(cx, 236); c.scale(pop, pop);
-    burst(c, 0, 0, 150, 16, 'rgba(192,57,43,.55)');
-    txt(c, 'Zu den Waffen!', 0, 0, 76, '#ffe14d', 'center', '#3a0606'); c.restore();
+    burst(c, 0, 0, 150, 16, b.bonus ? 'rgba(255,207,51,.55)' : 'rgba(192,57,43,.55)');
+    txt(c, b.bonus ? 'Auf zur Schatzjagd!' : 'Zu den Waffen!', 0, 0, b.bonus ? 64 : 76, '#ffe14d', 'center', '#3a0606'); c.restore();
   }
   c.restore();
 }
 
 function drawBattleField(c, b) {
   drawSky(c, T);
+  if (b.bonus) drawGoldRain(c);
   drawCastle(c, 1, b.S[1].vis, b.pc / b.pcMax, T, b.pshake, b.S[1].turm, b.S[1].cs);
   drawCastle(c, -1, b.S[-1].vis, b.ec / b.ecMax, T + 0.5, b.eshake, b.S[-1].turm, b.S[-1].cs);
   const list = b.units.slice().sort((a, b2) => a.y - b2.y);
   for (const u of list) drawUnit(c, u, u.x, GROUND + u.y, 1);
   for (const u of list) hpBar(c, u, u.x, GROUND + u.y);
   for (const p of b.proj) drawProj(c, p);
+  if (b.bonus) for (const l of b.loot) drawSack(c, l);
   for (const f of b.fx) if (!(f.k === 'txt' && f.side < 0)) drawFx(c, f);
+}
+// Schatzjagd-Look: goldener Schimmer am Himmel und ein leiser Münzregen im Hintergrund
+function drawGoldRain(c) {
+  const g = c.createLinearGradient(0, -EY, 0, GROUND);
+  g.addColorStop(0, 'rgba(255,190,60,.20)'); g.addColorStop(1, 'rgba(255,215,90,.06)');
+  c.fillStyle = g; c.fillRect(-EX, -EY, W + 2 * EX, GROUND + EY);
+  for (let i = 0; i < 26; i++) {
+    const sp = 40 + (i * 37) % 50, x = ((i * 97.3) % (W + 2 * EX)) - EX + Math.sin(T * 0.8 + i) * 12, y = ((T * sp + i * 71) % (GROUND + EY + 40)) - EY - 20;
+    c.save(); c.globalAlpha = 0.55; c.translate(x, y); c.scale(Math.max(0.15, Math.abs(Math.cos(T * 3 + i))), 1); coin(c, 0, 0, 5); c.restore();
+  }
+}
+// Goldsack (gold = Schatztruhe, doppelt so viel). Liegt er am Boden, blinkt er kurz bevor er verschwindet.
+function drawSack(c, l) {
+  const B0 = B, age = l.land && B0 ? B0.t - l.land : 0;
+  if (age > 2.5 && Math.floor(age * 8) % 2) return;
+  c.save(); c.translate(l.x, l.y); if (!l.land) c.rotate(Math.sin(l.t * 5) * 0.2);
+  const s = l.gold ? 1.25 : 1; c.scale(s, s);
+  circ(c, 0, -34, 26 + Math.sin(T * 6) * 3); c.fillStyle = 'rgba(255,225,77,.28)'; c.fill(); // Schein, damit man ihn sieht
+  if (l.gold) { rr(c, -18, -30, 36, 24, 4); P(c, '#8a5a2e', 2.5); c.beginPath(); c.arc(0, -30, 18, Math.PI, 0); c.closePath(); P(c, '#a8703a', 2.5); rr(c, -4, -34, 8, 10, 2); P(c, '#ffcf33', 2); }
+  else {
+    c.beginPath(); c.moveTo(-8, -46); c.quadraticCurveTo(-24, -30, -18, -12); c.quadraticCurveTo(0, -2, 18, -12); c.quadraticCurveTo(24, -30, 8, -46); c.closePath(); P(c, '#b58a4a', 2.5);
+    line(c, [-9, -44, 9, -44], '#5a3a22', 4); poly(c, [-6, -46, -12, -56, 0, -50, 12, -56, 6, -46]); P(c, '#b58a4a', 2);
+    coin(c, 0, -24, 7);
+  }
+  c.restore();
 }
 
 function hpBig(c, x, y, w, r, col, label, right) {
@@ -1262,16 +1296,22 @@ function sceneBattle(c, dt) {
   else if (!paused && !res && !tutHold()) { let s = dt * speed; while (s > 0) { const st = Math.min(s, 1 / 60); b.update(st); s -= st; } if (!b.over) marchTick(b, dt * speed); }
   else if (res) b.update(dt);
   drawBattleField(c, b);
+  if (b.bonus && !res && !paused && !cdHold(b) && !b.over) for (const l of b.loot) btns.push({x:l.x - 40, y:l.y - 80, w:80, h:90, fn:() => b.grab(l.id)}); // Goldsack antippen
   // HUD oben
   hpBig(c, 64, 12, 240, b.pc / b.pcMax, '#4fd35c', 'Deine Burg ' + Math.ceil(b.pc));
-  hpBig(c, W - 304, 12, 290, b.ec / b.ecMax, '#ff5a3c', Math.ceil(b.ec) + (b.pvp ? ' ' + shortName(NET.oppName) : b.rk ? ' ' + shortName(b.rk.name) : b.aiLvl ? ' KI-Burg' : ' Feindesburg'), true);
+  hpBig(c, W - 304, 12, 290, b.ec / b.ecMax, '#ff5a3c', Math.ceil(b.ec) + (b.pvp ? ' ' + shortName(NET.oppName) : b.rk ? ' ' + shortName(b.rk.name) : b.aiLvl ? ' KI-Burg' : b.bonus ? ' Räuberlager' : ' Feindesburg'), true);
   rr(c, 64, 46, 150, 38, 19); P(c, '#5a3a22', 3); coin(c, 86, 65, 12); UIR.coins = {x:64, y:46, w:150, h:38}; txt(c, String(Math.max(0, Math.floor(b.coins))), 106, 66, 26, '#ffe14d', 'left');
   if (b.pvp) {
     txt(c, 'Online-Duell', W / 2, 26, 30, '#fff');
     if (!res) { button(c, W / 2 - 130, 48, 130, 40, 'Aufgeben', '#8a6a4a', forfeit, {size:22}); button(c, W / 2 + 6, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; }, {size:22}); }
   } else {
-    txt(c, b.rk ? 'Rangliste · ' + LEAGUES[league(save.rk.rp)].n : b.aiLvl ? 'KI-Duell · Stufe ' + b.aiLvl : 'Level ' + b.L + (b.L % 10 === 0 ? ' · Boss' : ''), W / 2, 26, 30, '#fff');
-    if (b.rk) { speed = 1; button(c, W / 2 - 96, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); button(c, W / 2 - 22, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; paused = true; }, {size:22}); }
+    txt(c, b.bonus ? 'Schatzjagd' : b.rk ? 'Rangliste · ' + LEAGUES[league(save.rk.rp)].n : b.aiLvl ? 'KI-Duell · Stufe ' + b.aiLvl : 'Level ' + b.L + (b.L % 10 === 0 ? ' · Boss' : ''), W / 2, 26, 30, b.bonus ? '#ffe14d' : '#fff');
+    if (b.bonus) {
+      speed = 1; button(c, W / 2 - 150, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24});
+      rr(c, W / 2 - 78, 48, 228, 40, 20); P(c, '#5a3a22', 3); crown(c, W / 2 - 56, 68, 1); txt(c, String(b.bonusKr()), W / 2 - 38, 69, 24, '#ffe14d', 'left');
+      const left = Math.max(0, Math.ceil(BONUS_T - b.t)); txt(c, left + ' s', W / 2 + 128, 69, 22, left <= 10 ? '#ff8a70' : '#fff', 'right');
+      rr(c, W / 2 + 14, 62, 60, 12, 6); c.fillStyle = '#3a2a22'; c.fill(); rr(c, W / 2 + 14, 62, 60 * Math.min(1, b.t / BONUS_T), 12, 6); c.fillStyle = '#ffcf33'; c.fill();
+    } else if (b.rk) { speed = 1; button(c, W / 2 - 96, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24}); button(c, W / 2 - 22, 48, 124, 40, 'Gegner', '#7a2fb0', () => { oppView = true; paused = true; }, {size:22}); }
     else {
     button(c, W / 2 - 74, 48, 64, 40, 'II', '#8a6a4a', () => { paused = true; }, {size:24});
     button(c, W / 2 + 10, 48, 64, 40, 'x' + speed, speed > 1 ? '#e08a2f' : '#8a6a4a', () => { speed = speed > 1 ? 1 : 2; }, {size:24});
@@ -1322,7 +1362,7 @@ function sceneBattle(c, dt) {
   // Ende
   if (b.over && !res) {
     endTimer += dt;
-    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk) { res.t0 = T; if (res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); else if (res.nch) setTimeout(() => sfx('chest'), 1500); } if (res.rk) topPush(); }
+    if (endTimer > 1.3) { res = b.pvp ? settlePvp(save, b.over > 0) : b.rk ? settleRanked(save, b.over > 0, b.rk) : b.aiLvl ? settleAi(save, b.over > 0) : settle(save, b); if (b.pvp) res.note = b.note || ''; store(); if (b.pvp) netEndMatch(); if (res.rk) { res.t0 = T; if (res.li > res.li0) setTimeout(() => sfx('chestrare'), 600); else if (res.nch) setTimeout(() => sfx('chest'), 1500); } if (res.rk) topPush(); if (res.bonusNew) setTimeout(() => sfx('chestrare'), 700); if (res.bonus) setTimeout(() => sfx('chestopen'), 400); }
   }
   if (!res && !oppView) drawStartSig(c, b, dt);
   if (oppView && !res && b.oppLo) { drawOpp(c, b); return; }
@@ -1335,13 +1375,14 @@ function drawPause(c) {
   panel(c, W / 2 - 200, 120, 400, 290);
   txt(c, 'Pause', W / 2, 170, 52, '#ffe14d');
   button(c, W / 2 - 140, 214, 280, 58, 'Weiter', '#3f8a30', () => { paused = false; });
-  button(c, W / 2 - 140, 290, 280, 58, 'Aufgeben', '#c0392b', () => { if (B && B.rk) { paused = false; forfeit(); } else go('map'); });
+  button(c, W / 2 - 140, 290, 280, 58, B && B.bonus ? 'Später spielen' : 'Aufgeben', '#c0392b', () => { if (B && B.rk) { paused = false; forfeit(); } else go('map'); });
   button(c, W / 2 - 140, 366, 280, 34, 'Einstellungen', '#8a6a4a', () => openSet(), {size:20});
 }
 
 function drawResult(c) {
   c.fillStyle = 'rgba(20,12,6,.55)'; FULL(c);
   panel(c, W / 2 - 250, 60, 500, 420);
+  if (res.bonus) { drawResultBonus(c); return; }
   if (res.win) burst(c, W / 2, 112, 120, 14, '#ffe14d');
   txt(c, res.win ? 'Sieg!' : 'Niederlage', W / 2, 112, 66, res.win ? '#3f8a30' : '#c0392b');
   if (res.rk) { drawResultRanked(c); return; }
@@ -1350,7 +1391,13 @@ function drawResult(c) {
   } else if (res.pvp) {
     txt(c, res.note || (res.win ? 'Du hast ' + shortName(NET.oppName) + ' besiegt!' : shortName(NET.oppName) + ' hat gewonnen.'), W / 2, 190, 24, '#5a3a22', 'center', '#d9c294');
   } else if (res.win) for (let i = 0; i < 3; i++) star(c, W / 2 - 70 + i * 70, 196 - (i === 1 ? 12 : 0), 28, i < res.st ? '#ffd23f' : '#8a7a68');
-  else txt(c, 'Bau deine Burg aus und versuch es nochmal!', W / 2, 190, 22, '#5a3a22', 'center', '#d9c294');
+  else if (res.bonusNew && save.bon) {
+    txt(c, 'Bonusrunde freigeschaltet!', W / 2, 182, 30 + Math.sin(T * 5) * 1.5, '#ffcf33', 'center', '#5a3a22');
+    small(c, 'Schatzjagd: Sammle ' + BONUS_MIN + '–' + BONUS_MAX + ' Kronen, um deine Krieger zu stärken.', W / 2, 212, '#5a3a22', 'center', 16);
+  } else {
+    txt(c, 'Bau deine Burg aus und versuch es nochmal!', W / 2, 182, 22, '#5a3a22', 'center', '#d9c294');
+    if (!save.bon && res.lzN) small(c, 'Bonusrunde nach ' + BONUS_LOSS + ' Niederlagen in diesem Level: ' + res.lzN + ' / ' + BONUS_LOSS, W / 2, 212, '#5a3a22', 'center', 15);
+  }
   crown(c, W / 2 - 60, 252, 1.4); txt(c, '+' + res.kr + ' Kronen', W / 2 - 36, 253, 32, '#ffe14d', 'left');
   let y = 292;
   if (res.newUnit) { txt(c, 'Neuer Krieger: ' + UNITS[res.newUnit].name + '!', W / 2, y, 26, '#2f7de1'); y += 30; if (!save.deck.includes(res.newUnit)) { small(c, 'Dein Deck ist voll: Nimm ihn im Menü «Krieger» ins Deck.', W / 2, y - 6, '#5a3a22'); y += 18; } }
@@ -1379,7 +1426,19 @@ function drawResult(c) {
   const nx = res.win && res.L < MAXLV;
   button(c, W / 2 - 230, 396, 140, 58, 'Karte', '#8a6a4a', () => go('map'), {size:24});
   button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'res_shop'});
-  button(c, W / 2 + 90, 396, 140, 58, nx ? 'Weiter' : 'Nochmal', '#3f8a30', () => startLevel(nx ? res.L + 1 : res.L), {size:24});
+  if (!res.win && save.bon && !TUT) button(c, W / 2 + 90, 396, 140, 58, 'Schatzjagd', '#c9a227', () => startBonus(), {size:22});
+  else button(c, W / 2 + 90, 396, 140, 58, nx ? 'Weiter' : 'Nochmal', '#3f8a30', () => startLevel(nx ? res.L + 1 : res.L), {size:24});
+}
+function drawResultBonus(c) {
+  burst(c, W / 2, 108, 84, 14, '#ffcf33');
+  txt(c, res.fell ? 'Schatzjagd vorbei' : 'Schatz geborgen!', W / 2, 112, 56, '#c9a227');
+  const p = res.parts, rows = [['Grundschatz', p.base], ['Goldsäcke', p.sack], ['Besiegte Räuber', p.kills], ['Räuberlager beschädigt', p.castle]];
+  rows.forEach(([n, v], i) => { small(c, n, W / 2 - 150, 184 + i * 26, '#5a3a22', 'left', 18); small(c, '+' + v, W / 2 + 150, 184 + i * 26, '#5a3a22', 'right', 18); });
+  crown(c, W / 2 - 70, 300, 1.6); txt(c, '+' + res.kr + ' Kronen', W / 2 - 42, 301, 36, '#ffe14d', 'left');
+  small(c, res.kr >= BONUS_MAX ? 'Maximum erreicht!' : 'Höchstens ' + BONUS_MAX + ' Kronen pro Schatzjagd.', W / 2, 340, '#5a3a22', 'center', 15);
+  button(c, W / 2 - 230, 396, 140, 58, 'Karte', '#8a6a4a', () => go('map'), {size:24});
+  button(c, W / 2 - 75, 396, 150, 58, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24});
+  button(c, W / 2 + 90, 396, 140, 58, 'Level ' + res.L, '#3f8a30', () => startLevel(res.L), {size:22});
 }
 
 function sceneTitle(c, dt) {
@@ -1435,7 +1494,8 @@ function sceneMap(c) {
   }
   if (page > 0) button(c, 20, 220, 64, 80, '<', '#8a6a4a', () => page--, {size:40});
   if (page < pages - 1) button(c, W - 84, 220, 64, 80, '>', '#8a6a4a', () => page++, {size:40});
-  txt(c, 'Seite ' + (page + 1) + ' / ' + pages, W / 2, 470, 22, '#fff');
+  if (save.bon) { button(c, W / 2 - 150, 460, 300, 56, 'Schatzjagd (Level ' + save.bon + ')', '#c9a227', () => startBonus(), {size:22}); crown(c, W / 2 + 134, 462, 1.1); }
+  else txt(c, 'Seite ' + (page + 1) + ' / ' + pages, W / 2, 470, 22, '#fff');
   button(c, 20, 460, 150, 56, 'Zurück', '#8a6a4a', () => go('title'), {size:24});
   button(c, W - 230, 460, 210, 56, 'Ausbauen', '#2f7de1', () => go('shop'), {size:24, id:'map_shop'});
 }
