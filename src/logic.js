@@ -314,7 +314,7 @@ const POWS = ['POW!','BAM!','KLONK!','ZACK!','WUMMS!'];
 function defUL() { const o = {}; ORDER.forEach(k => o[k] = 1); return o; }
 function defTr() { const o = {}; ORDER.forEach(k => o[k] = trNew()); return o; }
 function defSave() { return {v:VERSION, max:1, stars:{}, kronen:0, up:{mauer:0, schatz:0, kaserne:0, turm:0}, ul:defUL(), snd:1, pvpW:0, pvpL:0, vol:defVol(), ai:{lvl:1, best:0, w:0},
-  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10, ddk:[]}; }
+  deck:[], tr:defTr(), skin:{}, sk:{}, gold:0, chests:[], rk:defRk(), seen:{}, pity:0, csk:[], cs:'', tis:[], ti:'', cb:0, lg:10, ddk:[], lz:{L:0, n:0}, bon:0}; }
 function defVol() { return {master:0.8, kampf:1, stimme:0.8, schritt:0.6, trommel:0.9, burg:1, menue:0.7, hall:0.5}; }
 function cleanDeck(d, max) {
   const o = [];
@@ -352,6 +352,8 @@ function fixSave(s) {
   o.tis = [...new Set((Array.isArray(o.tis) ? o.tis : []).filter(titleOk))].slice(-40);
   o.ti = o.tis.includes(o.ti) ? o.ti : '';
   o.seen = Object.assign({}, (s && s.seen) || {});
+  const lz = (s && s.lz) || {}; o.lz = {L:Math.max(0, Math.min(MAXLV, lz.L | 0)), n:Math.max(0, Math.min(BONUS_LOSS - 1, lz.n | 0))};
+  o.bon = Math.max(0, Math.min(MAXLV, (s && s.bon) | 0));
   o.v = VERSION;
   return o;
 }
@@ -444,6 +446,15 @@ function fzMul(L) { // Feldzug-Härte: Grundwert × Admin-Regler, wächst von Le
   const late = L >= 80 ? 1 + FZ_LATE * (L - 79) : 1; // ab Level 80 steil: Gipfel soll wirklich schwer sein
   return (1 + (f - 1) * Math.min(1, Math.max(0, (L - 2) / 18))) * (1 + (late - 1) * cfgF('fz'));
 }
+// Bonusrunde «Schatzjagd» (14.12., yanko): nach 3 echten Niederlagen am gleichen Feldzug-Level genau eine leichte Runde,
+// in der man 30–70 Kronen sammelt. Aufgeben zählt nicht (dann gibt es kein settle()).
+const BONUS_LOSS = 3, BONUS_T = 45, BONUS_MIN = 30, BONUS_MAX = 70, BONUS_SACK = 2, BONUS_KILLS = 15, BONUS_CASTLE = 10;
+function sideBonus(L) { // Räuberlager: deutlich schwächer als das Level selbst, keine Schützen, kein Boss
+  const s = sideCampaign(L);
+  for (const k in s.mul) s.mul[k] *= 0.55;
+  s.pm *= 0.55; s.hp = s.hpMax = Math.round(s.hpMax * 0.6); s.income *= 0.5; s.coins *= 0.5; s.tdmg = 0; s.turm = 0; s.iq = 0;
+  return s;
+}
 function sideCampaign(L) {
   const f = fzMul(L);
   const em = (1 + 0.024 * (L - 1)) * (L >= 8 ? 1.12 : 1) * f, mul = {}, mod = {}; // +12 %: Spieler haben jetzt Skills und Skillbäume
@@ -470,12 +481,14 @@ class Battle {
       const lo = loadout(sv); lo.skin = sv.skin || {};
       this.dm = opts.tree ? 1 : 0; // Duell-Modus: 1 = mit Skillbaum
       this.S[1] = sideFrom(this.pvp ? duelLo(lo, this.dm) : lo);
-      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp, this.dm)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : sideCampaign(L);
+      this.S[-1] = this.pvp ? sideFrom(duelLo(opts.pvp, this.dm)) : this.aiLvl ? sideAI(loadout(sv), this.aiLvl) : opts.bonus ? sideBonus(L) : sideCampaign(L);
     }
+    this.bonus = !!opts.bonus && !this.pvp && !this.rk && !this.aiLvl;
+    if (this.bonus) { const P = this.S[1]; P.coins *= 1.6; P.income *= 1.3; this.bk = 0; this.bkills = 0; this.loot = []; this.lootT = 1.2; this.lootId = 0; }
     for (const sd of [1, -1]) { const s = this.S[sd]; s.cool = {}; s.sk = {}; ORDER.forEach(k => { s.cool[k] = 0; s.sk[k] = 0; }); s.abil = 0; s.rain = -1; s.shake = 0; }
     this.abilMax = 28; this.cap = this.pvp || this.rk ? 30 : 45;
     this.enext = null; this.edelay = 3;
-    this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || L % 10 !== 0;
+    this.bossDone = this.pvp || !!this.aiLvl || !!this.rk || this.bonus || L % 10 !== 0;
     this.over = 0; this.kills = 0;
     this.oppLo = this.rk ? Object.assign(rankedLo(this.rk.deck, this.rk.tr, this.rk.skin, this.rk.ul), {cs:this.rk.cs || ''}) : this.pvp ? duelLo(opts.pvp, this.dm) : null; // für die Gegner-Ansicht
     this.sfx = null;
@@ -655,7 +668,7 @@ class Battle {
     this.addFx({k:'puff', x:e.x, y:GROUND + e.y - (d.fly ? 70 : 22), t:0, life:0.6, big:d.r > 20});
     const killer = -e.side, r = e.k === 'boss' ? 150 : Math.round(d.cost * 0.55);
     this.S[killer].coins += r;
-    if (killer > 0) this.kills++;
+    if (killer > 0) { this.kills++; if (this.bonus && this.bkills < BONUS_KILLS) this.bkills++; }
     this.addFx({k:'txt', x:e.x, y:GROUND + e.y - 64, s:'+' + r, col:'#ffd23f', t:0, life:1, side:killer});
     this.snd('die', {v:e.k, x:e.x}); if (killer > 0) this.snd('coin');
     if (e.m.boom) {
@@ -843,6 +856,7 @@ class Battle {
       this.addFx({k:'pow', x:700, y:200, s:'BOSS!', t:0, life:1.4, big:1});
       this.snd('boss');
     }
+    if (this.bonus) this.bonusTick(dt);
     if ((this.auraT -= dt) <= 0) { this.auraT = 0.2; this.auras(); }
     for (const u of this.units) if (u.hp > 0) this.stepUnit(u, dt);
     for (const p of this.proj) this.stepProj(p, dt);
@@ -853,7 +867,34 @@ class Battle {
     if (eDead && pDead && this.pvp) { this.over = Math.random() < 0.5 ? 1 : -1; this.snd(this.over > 0 ? 'win' : 'lose'); } // Duell: Gleichstand per Münzwurf, nicht automatisch für den Gastgeber
     else if (eDead) { this.over = 1; this.snd('win'); }
     else if (pDead) { this.over = -1; this.snd('lose'); }
+    else if (this.bonus && this.t >= BONUS_T) { this.over = 1; this.snd('win'); } // Zeit um: Schatzjagd endet
   }
+  // ----- Bonusrunde: Goldsäcke fallen vom Himmel, Antippen gibt Kronen -----
+  bonusTick(dt) {
+    if ((this.lootT -= dt) <= 0 && this.t < BONUS_T - 2) {
+      this.lootT = 2.4 + Math.random() * 1.2;
+      this.loot.push({id:++this.lootId, x:200 + Math.random() * 560, y:-40, t:0, land:0, gold:Math.random() < 0.2});
+    }
+    for (const l of this.loot) {
+      l.t += dt;
+      if (!l.land) { l.y += (140 + l.t * 220) * dt; if (l.y >= GROUND - 6) { l.y = GROUND - 6; l.land = this.t; } }
+    }
+    this.loot = this.loot.filter(l => !l.land || this.t - l.land < 3.5); // liegen gelassen: verschwindet nach 3,5 s
+  }
+  grab(id) {
+    if (!this.bonus || this.over) return false;
+    const i = this.loot.findIndex(l => l.id === id); if (i < 0) return false;
+    const l = this.loot[i], n = l.gold ? BONUS_SACK * 2 : BONUS_SACK;
+    this.loot.splice(i, 1); this.bk += n;
+    this.addFx({k:'txt', x:l.x, y:l.y - 40, s:'+' + n + ' Kronen', col:'#ffe14d', t:0, life:1.1, side:1});
+    this.snd('coin');
+    return true;
+  }
+  bonusParts() { // Aufschlüsselung der Kronen
+    const castle = Math.floor(BONUS_CASTLE * (1 - Math.max(0, this.ec) / this.ecMax)) + (this.ec <= 0 ? 5 : 0);
+    return {base:BONUS_MIN, sack:this.bk, kills:this.bkills, castle};
+  }
+  bonusKr() { const p = this.bonusParts(); return Math.max(BONUS_MIN, Math.min(BONUS_MAX, p.base + p.sack + p.kills + p.castle)); }
   stars() { const r = this.pc / this.pcMax; return r > 0.7 ? 3 : r > 0.35 ? 2 : 1; }
 
   // Kompakter Zustand für den Online-Gegner (aus Sicht des Gastgebers)
@@ -875,9 +916,18 @@ class Battle {
 // Admin-Einstellungen (aus Firestore config/game, sonst Standard). Faktoren in Prozent.
 const CFG = {rk:100, fz:100, gold:100, kr:100, chest:0, msg:'', hide:'', admin:''};
 const cfgF = k => Math.max(0.2, Math.min(10, (+CFG[k] || 100) / 100));
+function settleBonus(sv, b) { // feste 30–70 Kronen, unabhängig vom Admin-Regler
+  const kr = b.bonusKr(), parts = b.bonusParts();
+  sv.kronen += kr; sv.bon = 0;
+  return {win:true, bonus:true, kr, parts, L:b.L, fell:b.over < 0};
+}
 function settle(sv, b) {
+  if (b.bonus) return settleBonus(sv, b);
   const L = b.L, win = b.over > 0;
-  let kr, st = 0, newUnit = null, newAbil = false;
+  let kr, st = 0, newUnit = null, newAbil = false, bonus = false;
+  if (!sv.lz || sv.lz.L !== L) sv.lz = {L, n:0};
+  if (win) sv.lz = {L:0, n:0};
+  else if (++sv.lz.n >= BONUS_LOSS) { sv.lz.n = 0; sv.bon = L; bonus = true; } // 3 echte Niederlagen hier: Bonusrunde
   if (win) {
     st = b.stars();
     const first = !sv.stars[L];
@@ -892,7 +942,7 @@ function settle(sv, b) {
   } else kr = 1 + Math.floor(L / 10);
   kr = Math.round(kr * cfgF('kr'));
   sv.kronen += kr;
-  return {win, st, kr, newUnit, newAbil, L};
+  return {win, st, kr, newUnit, newAbil, L, bonusNew:bonus, lzN:win ? 0 : sv.lz.n};
 }
 function settleAi(sv, win) {
   const a = sv.ai || {lvl:1, best:0, w:0};
@@ -907,4 +957,4 @@ function settlePvp(sv, win) {
   return {win, st:0, kr, pvp:true};
 }
 
-if (typeof module !== 'undefined') module.exports = {CFG, Battle, duelLo, duelDeck, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed, CHEST, NCH, CB_FULL, CB_WIN, CB_LOSS, RK_HARD, BOT_PLUS, OLD_LI, CASTLE_CH, CHEST_GOLD};
+if (typeof module !== 'undefined') module.exports = {BONUS_LOSS, BONUS_T, BONUS_MIN, BONUS_MAX, settleBonus, sideBonus, CFG, Battle, duelLo, duelDeck, trFill, DUEL_V, cleanLoadout, cleanDeck, DECK, SKIN_BY, UNITS, ORDER, UPG, UPG_KEYS, upgCost, unitCost, UMAX, defSave, fixSave, settle, settlePvp, settleAi, settleRanked, MAXLV, loadout, TREES, SKILLS, SKINS, trValid, trCan, trMods, trRandom, trNew, openChest, makeBot, botLevel, BOT_LV, rankedAvgLv, rankedLo, league, LEAGUES, rankedDeck, playDeck, seasonCheck, chestOdds, CASTLES, CASTLE_BY, PITY, pityLeft, titleOk, titleName, titleLi, CHEST_KR, ctr, SP, spFor, trUsed, CHEST, NCH, CB_FULL, CB_WIN, CB_LOSS, RK_HARD, BOT_PLUS, OLD_LI, CASTLE_CH, CHEST_GOLD};
