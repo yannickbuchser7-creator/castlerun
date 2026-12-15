@@ -49,7 +49,7 @@ canvas{display:block;touch-action:none}
 <div id="ios"><span>Vollbild ohne Browserleiste: In Safari auf <b>Teilen</b> tippen, dann <b>«Zum Home-Bildschirm»</b>. Danach CastleRun vom Home-Bildschirm starten.</span><button type="button" aria-label="Schliessen">✕</button></div>
 <canvas id="game" width="960" height="540"></canvas>
 <script src="peerjs.min.js"></script>
-<script>window.CR_VER="9eda7388c856";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
+<script>window.CR_VER="08f65458aa74";window.CR_FB={key:"AIzaSyDdPeoqBD9BG_R2U5jO_1QQ-_qDk6T-5CE",pid:"castlerun-bc40f"};</script>
 <script>
 {
 // ===== CastleRun 2: Spiellogik (ohne Grafik, auch in Node testbar) =====
@@ -1985,7 +1985,7 @@ function sfxHit(o, t) { // Nahkampf: Schwung der Waffe, dann Aufprall je nach R�
   const blocked = v && PARRY[v] && w !== 'club' && w !== 'claw' && Math.random() < PARRY[v];
   if (blocked) { if (v === 'schwert' && Math.random() < 0.5) play('shieldw', ti, 0.7); else play('parry', ti, 0.5, big ? 0.85 : 1); }
   else if (m === 'flesh') play(w === 'club' || w === 'claw' ? 'blunt' : 'flesh', ti, big ? 0.95 : 0.8, hr);
-  else if (m === 'mail') play(w === 'club' ? 'blunt' : 'mail', ti, 0.8, hr);
+  else if (m === 'mail') { play(w === 'club' ? 'blunt' : 'flesh', ti, 0.7, hr); play('chain', ti, 0.45); }
   else if (m === 'plate') play('plate', ti, w === 'club' ? 0.45 : 0.62, w === 'club' ? 0.75 : hr);
   else if (m === 'wood') play('woodhit', ti, 0.75, hr);
   else if (m === 'scale') play('scale', ti, 0.9, hr);
@@ -2029,6 +2029,19 @@ function marchSnd(k, x, t, v) {
   else if (k === 'wing') play('wing', t, 0.45 * v);
   CURV = c; PAN = p;
 }
+// Echte Aufnahmen (CC0, Quellen in snd/QUELLEN.md): ersetzen die berechneten Klänge, sobald sie geladen sind.
+// Wo sie fehlen (z. B. im claude.ai-Artifact), bleibt der berechnete Klang.
+const REAL = {swish:6,bow:1,flesh:6,blunt:5,plate:8,clank:5,parry:5,shieldw:5,woodhit:8,stone:5,arrowf:5,arrowm:5,arroww:5,step:10,chain:3,body:6,clatter:3,droar:4}, RB = {};
+const RALIAS = {heavy:'swish', stab:'swish', club:'swish'}, RRATE = {heavy:0.72, stab:1.35, club:0.85};
+function loadReal() {
+  if (!/^https?:/.test(location.protocol) || typeof fetch !== 'function') return;
+  for (const k in REAL) for (let i = 0; i < REAL[k]; i++) {
+    fetch('snd/' + k + i + '.mp3').then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); })
+      .then(a => new Promise((ok, no) => AC.decodeAudioData(a, ok, no)))
+      .then(b => { const d = b.getChannelData(0); let m = 0; for (let j = 0; j < d.length; j++) m = Math.max(m, Math.abs(d[j])); if (m > 0) for (let j = 0; j < d.length; j++) d[j] /= m; (RB[k] = RB[k] || []).push(b); })
+      .catch(() => {});
+  }
+}
 function audioSetup() {
   if (SB) return;
   const sr = AC.sampleRate; SB = {};
@@ -2040,7 +2053,7 @@ function audioSetup() {
   for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / sr / 0.4); biq(d, sr, 'lp', 3500, 0.7); }
   REV.buffer = ir; WET = AC.createGain(); WET.gain.value = save.vol.hall * 0.45; const wet = WET; REV.connect(wet); wet.connect(comp);
   // Klänge werden nach und nach im Hintergrund berechnet, damit nichts ruckelt; was sofort gebraucht wird, entsteht beim ersten Abspielen
-  fanLoad();
+  loadReal(); fanLoad();
   const q = Object.keys(SVAR_ALL()); (function warm() { const k = q.shift(); if (!k) return; sbank(k); setTimeout(warm, 12); })();
 }
 const SVAR_ALL = () => Object.assign({clang:1, clash:4, swish:4, bow:3, thunk:3, snare:3, kick:2, crash:1, rubble:2, coin:2, creak:1, tick:1, bell:2, horn:1, roar:1, whoosh:2, latch:1, anvil:1}, SVAR);
@@ -2051,9 +2064,10 @@ function sbank(k) {
   return SB[k];
 }
 function play(k, t, vol, rate) {
-  const list = sbank(k); if (!list) return;
+  let list = RB[RALIAS[k] || k], r = rate || 1;
+  if (list && list.length) { if (RALIAS[k]) r *= RRATE[k]; } else { list = sbank(k); if (!list) return; }
   const s = AC.createBufferSource(), g = AC.createGain();
-  s.buffer = list[(Math.random() * list.length) | 0]; s.playbackRate.value = (rate || 1) * rnd(0.94, 1.06);
+  s.buffer = list[(Math.random() * list.length) | 0]; s.playbackRate.value = r * rnd(0.94, 1.06);
   g.gain.value = vol * CURV * rnd(0.85, 1); s.connect(g);
   let out = g; if (PAN && AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = PAN; g.connect(p); out = p; }
   out.connect(MASTER); out.connect(REV); s.start(Math.max(t, AC.currentTime));
@@ -2098,7 +2112,7 @@ function sfx(n, o) {
       play('snare', t, 0.22); play('snare', t + 0.07, 0.25); play('snare', t + 0.14, 0.3); play('snare', t + 0.24, 0.5); play('kick', t + 0.24, 0.7); break;
     case 'coin': play('coin', t, 0.25); break;
     case 'die': if (o && o.v) sfxDie(o.v, t); else play('thunk', t, 0.6); break;
-    case 'castle': play('kick', t, 0.5, 0.8); play('rubble', t + 0.02, 0.45); break;
+    case 'castle': play('stone', t, 0.75); play('rubble', t + 0.03, 0.35); play('kick', t, 0.22, 0.8); break; // Schlag auf Stein
     case 'throw': play('creak', t, 0.6); break;
     case 'boom': play('kick', t, 0.9, 0.7); play('rubble', t + 0.03, 0.8); break;
     case 'abil': for (let i = 0; i < 7; i++) play('bow', t + i * 0.05 + Math.random() * 0.03, 0.4); break;
